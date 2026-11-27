@@ -20,7 +20,6 @@ class RoomHabitRepository(
   private val reminderDao: ReminderDao,
   private val deliveryDao: ReminderDeliveryDao,
   private val outboxCoordinator: ReminderOutboxCoordinator,
-  private val onOutboxCommitted: suspend () -> Unit = {},
 ) : HabitRepository {
   override fun observeActiveHabits(): Flow<List<HabitEntity>> = habitDao.observeActiveHabits()
 
@@ -38,67 +37,51 @@ class RoomHabitRepository(
     id: String,
     isArchived: Boolean,
     updatedAtEpochMs: Long,
-  ): Int {
-    var stagedOutbox = false
-    val updated =
-      database.withTransaction {
-        val count = habitDao.setArchived(id, isArchived, updatedAtEpochMs)
-        if (count > 0 && isArchived) {
-          val reminders = reminderDao.getHabitRemindersByHabitId(id)
-          for (reminder in reminders) {
-            deliveryDao.markPendingHabitDeliveriesStale(reminder.id, updatedAtEpochMs)
-            if (reminder.isEnabled) {
-              val nextRev = reminder.scheduleRevision + 1L
-              reminderDao.updateHabitReminder(
-                reminder.copy(
-                  isEnabled = false,
-                  scheduleRevision = nextRev,
-                  updatedAtEpochMs = updatedAtEpochMs,
-                )
-              )
-              outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-                ownerType = ReminderOwnerType.HABIT,
-                reminderId = reminder.id,
-                requestCode = reminder.requestCode,
-                targetScheduleRevision = nextRev,
-                nowEpochMs = updatedAtEpochMs,
-              )
-              stagedOutbox = true
-            }
-          }
-        }
-        count
-      }
-    if (stagedOutbox) {
-      onOutboxCommitted()
-    }
-    return updated
-  }
-
-  override suspend fun deleteHabitById(id: String): Int {
-    var stagedOutbox = false
-    val deleted =
-      database.withTransaction {
-        val now = System.currentTimeMillis()
+  ): Int =
+    database.withTransaction {
+      val count = habitDao.setArchived(id, isArchived, updatedAtEpochMs)
+      if (count > 0 && isArchived) {
         val reminders = reminderDao.getHabitRemindersByHabitId(id)
         for (reminder in reminders) {
-          deliveryDao.markPendingHabitDeliveriesStale(reminder.id, now)
-          outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-            ownerType = ReminderOwnerType.HABIT,
-            reminderId = reminder.id,
-            requestCode = reminder.requestCode,
-            targetScheduleRevision = reminder.scheduleRevision + 1L,
-            nowEpochMs = now,
-          )
-          stagedOutbox = true
+          deliveryDao.markPendingHabitDeliveriesStale(reminder.id, updatedAtEpochMs)
+          if (reminder.isEnabled) {
+            val nextRev = reminder.scheduleRevision + 1L
+            reminderDao.updateHabitReminder(
+              reminder.copy(
+                isEnabled = false,
+                scheduleRevision = nextRev,
+                updatedAtEpochMs = updatedAtEpochMs,
+              )
+            )
+            outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+              ownerType = ReminderOwnerType.HABIT,
+              reminderId = reminder.id,
+              requestCode = reminder.requestCode,
+              targetScheduleRevision = nextRev,
+              nowEpochMs = updatedAtEpochMs,
+            )
+          }
         }
-        habitDao.deleteHabitById(id)
       }
-    if (stagedOutbox) {
-      onOutboxCommitted()
+      count
     }
-    return deleted
-  }
+
+  override suspend fun deleteHabitById(id: String): Int =
+    database.withTransaction {
+      val now = System.currentTimeMillis()
+      val reminders = reminderDao.getHabitRemindersByHabitId(id)
+      for (reminder in reminders) {
+        deliveryDao.markPendingHabitDeliveriesStale(reminder.id, now)
+        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+          ownerType = ReminderOwnerType.HABIT,
+          reminderId = reminder.id,
+          requestCode = reminder.requestCode,
+          targetScheduleRevision = reminder.scheduleRevision + 1L,
+          nowEpochMs = now,
+        )
+      }
+      habitDao.deleteHabitById(id)
+    }
 
   override fun observeCompletionsForHabit(habitId: String): Flow<List<HabitCompletionEntity>> =
     habitDao.observeCompletionsForHabit(habitId)

@@ -87,36 +87,32 @@ internal class RoomReminderSyncRepository(
     triggerTime: String,
     offsetMinutes: Int,
     nowEpochMs: Long,
-  ): HabitReminderEntity {
-    val entity =
-      database.withTransaction {
-        val requestCode = outboxCoordinator.allocateNextRequestCodeLocked()
-        val created =
-          HabitReminderEntity(
-            id = reminderId,
-            habitId = habitId,
-            triggerDate = triggerDate,
-            triggerTime = triggerTime,
-            offsetMinutes = offsetMinutes,
-            requestCode = requestCode,
-            scheduleRevision = 1L,
-            isEnabled = true,
-            scheduleState = ReminderScheduleState.PENDING_SYNC,
-            updatedAtEpochMs = nowEpochMs,
-          )
-        reminderDao.insertHabitReminder(created)
-        outboxCoordinator.stageScheduleAlarmLocked(
-          ownerType = ReminderOwnerType.HABIT,
-          reminderId = reminderId,
+  ): HabitReminderEntity =
+    database.withTransaction {
+      val requestCode = outboxCoordinator.allocateNextRequestCodeLocked()
+      val created =
+        HabitReminderEntity(
+          id = reminderId,
+          habitId = habitId,
+          triggerDate = triggerDate,
+          triggerTime = triggerTime,
+          offsetMinutes = offsetMinutes,
           requestCode = requestCode,
-          targetScheduleRevision = created.scheduleRevision,
-          nowEpochMs = nowEpochMs,
+          scheduleRevision = 1L,
+          isEnabled = true,
+          scheduleState = ReminderScheduleState.PENDING_SYNC,
+          updatedAtEpochMs = nowEpochMs,
         )
-        created
-      }
-    onOutboxCommitted()
-    return entity
-  }
+      reminderDao.insertHabitReminder(created)
+      outboxCoordinator.stageScheduleAlarmLocked(
+        ownerType = ReminderOwnerType.HABIT,
+        reminderId = reminderId,
+        requestCode = requestCode,
+        targetScheduleRevision = created.scheduleRevision,
+        nowEpochMs = nowEpochMs,
+      )
+      created
+    }
 
   override suspend fun createGoalReminder(
     reminderId: String,
@@ -125,36 +121,32 @@ internal class RoomReminderSyncRepository(
     triggerTime: String,
     offsetMinutes: Int,
     nowEpochMs: Long,
-  ): GoalReminderEntity {
-    val entity =
-      database.withTransaction {
-        val requestCode = outboxCoordinator.allocateNextRequestCodeLocked()
-        val created =
-          GoalReminderEntity(
-            id = reminderId,
-            goalId = goalId,
-            triggerDate = triggerDate,
-            triggerTime = triggerTime,
-            offsetMinutes = offsetMinutes,
-            requestCode = requestCode,
-            scheduleRevision = 1L,
-            isEnabled = true,
-            scheduleState = ReminderScheduleState.PENDING_SYNC,
-            updatedAtEpochMs = nowEpochMs,
-          )
-        reminderDao.insertGoalReminder(created)
-        outboxCoordinator.stageScheduleAlarmLocked(
-          ownerType = ReminderOwnerType.GOAL,
-          reminderId = reminderId,
+  ): GoalReminderEntity =
+    database.withTransaction {
+      val requestCode = outboxCoordinator.allocateNextRequestCodeLocked()
+      val created =
+        GoalReminderEntity(
+          id = reminderId,
+          goalId = goalId,
+          triggerDate = triggerDate,
+          triggerTime = triggerTime,
+          offsetMinutes = offsetMinutes,
           requestCode = requestCode,
-          targetScheduleRevision = created.scheduleRevision,
-          nowEpochMs = nowEpochMs,
+          scheduleRevision = 1L,
+          isEnabled = true,
+          scheduleState = ReminderScheduleState.PENDING_SYNC,
+          updatedAtEpochMs = nowEpochMs,
         )
-        created
-      }
-    onOutboxCommitted()
-    return entity
-  }
+      reminderDao.insertGoalReminder(created)
+      outboxCoordinator.stageScheduleAlarmLocked(
+        ownerType = ReminderOwnerType.GOAL,
+        reminderId = reminderId,
+        requestCode = requestCode,
+        targetScheduleRevision = created.scheduleRevision,
+        nowEpochMs = nowEpochMs,
+      )
+      created
+    }
 
   override suspend fun updateTaskReminderSchedule(
     reminderId: String,
@@ -258,49 +250,45 @@ internal class RoomReminderSyncRepository(
     offsetMinutes: Int,
     isEnabled: Boolean,
     nowEpochMs: Long,
-  ): HabitReminderEntity {
-    val updated =
-      database.withTransaction {
-        val existing =
-          requireNotNull(reminderDao.getHabitReminderById(reminderId)) {
-            "HabitReminderEntity not found: $reminderId"
-          }
-        val nextRevision = existing.scheduleRevision + 1L
-        val next =
-          existing.copy(
-            triggerDate = triggerDate,
-            triggerTime = triggerTime,
-            offsetMinutes = offsetMinutes,
-            isEnabled = isEnabled,
-            scheduleRevision = nextRevision,
-            scheduleState =
-              if (isEnabled) ReminderScheduleState.PENDING_SYNC else ReminderScheduleState.PAUSED,
-            updatedAtEpochMs = nowEpochMs,
-          )
-        reminderDao.updateHabitReminder(next)
-        deliveryDao.markPendingHabitDeliveriesStale(reminderId, nowEpochMs)
-        if (isEnabled) {
-          outboxCoordinator.stageScheduleAlarmLocked(
-            ownerType = ReminderOwnerType.HABIT,
-            reminderId = reminderId,
-            requestCode = next.requestCode,
-            targetScheduleRevision = nextRevision,
-            nowEpochMs = nowEpochMs,
-          )
-        } else {
-          outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-            ownerType = ReminderOwnerType.HABIT,
-            reminderId = reminderId,
-            requestCode = next.requestCode,
-            targetScheduleRevision = nextRevision,
-            nowEpochMs = nowEpochMs,
-          )
+  ): HabitReminderEntity =
+    database.withTransaction {
+      val existing =
+        requireNotNull(reminderDao.getHabitReminderById(reminderId)) {
+          "HabitReminderEntity not found: $reminderId"
         }
-        next
+      val nextRevision = existing.scheduleRevision + 1L
+      val next =
+        existing.copy(
+          triggerDate = triggerDate,
+          triggerTime = triggerTime,
+          offsetMinutes = offsetMinutes,
+          isEnabled = isEnabled,
+          scheduleRevision = nextRevision,
+          scheduleState =
+            if (isEnabled) ReminderScheduleState.PENDING_SYNC else ReminderScheduleState.PAUSED,
+          updatedAtEpochMs = nowEpochMs,
+        )
+      reminderDao.updateHabitReminder(next)
+      deliveryDao.markPendingHabitDeliveriesStale(reminderId, nowEpochMs)
+      if (isEnabled) {
+        outboxCoordinator.stageScheduleAlarmLocked(
+          ownerType = ReminderOwnerType.HABIT,
+          reminderId = reminderId,
+          requestCode = next.requestCode,
+          targetScheduleRevision = nextRevision,
+          nowEpochMs = nowEpochMs,
+        )
+      } else {
+        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+          ownerType = ReminderOwnerType.HABIT,
+          reminderId = reminderId,
+          requestCode = next.requestCode,
+          targetScheduleRevision = nextRevision,
+          nowEpochMs = nowEpochMs,
+        )
       }
-    onOutboxCommitted()
-    return updated
-  }
+      next
+    }
 
   override suspend fun updateGoalReminderSchedule(
     reminderId: String,
@@ -309,49 +297,45 @@ internal class RoomReminderSyncRepository(
     offsetMinutes: Int,
     isEnabled: Boolean,
     nowEpochMs: Long,
-  ): GoalReminderEntity {
-    val updated =
-      database.withTransaction {
-        val existing =
-          requireNotNull(reminderDao.getGoalReminderById(reminderId)) {
-            "GoalReminderEntity not found: $reminderId"
-          }
-        val nextRevision = existing.scheduleRevision + 1L
-        val next =
-          existing.copy(
-            triggerDate = triggerDate,
-            triggerTime = triggerTime,
-            offsetMinutes = offsetMinutes,
-            isEnabled = isEnabled,
-            scheduleRevision = nextRevision,
-            scheduleState =
-              if (isEnabled) ReminderScheduleState.PENDING_SYNC else ReminderScheduleState.PAUSED,
-            updatedAtEpochMs = nowEpochMs,
-          )
-        reminderDao.updateGoalReminder(next)
-        deliveryDao.markPendingGoalDeliveriesStale(reminderId, nowEpochMs)
-        if (isEnabled) {
-          outboxCoordinator.stageScheduleAlarmLocked(
-            ownerType = ReminderOwnerType.GOAL,
-            reminderId = reminderId,
-            requestCode = next.requestCode,
-            targetScheduleRevision = nextRevision,
-            nowEpochMs = nowEpochMs,
-          )
-        } else {
-          outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-            ownerType = ReminderOwnerType.GOAL,
-            reminderId = reminderId,
-            requestCode = next.requestCode,
-            targetScheduleRevision = nextRevision,
-            nowEpochMs = nowEpochMs,
-          )
+  ): GoalReminderEntity =
+    database.withTransaction {
+      val existing =
+        requireNotNull(reminderDao.getGoalReminderById(reminderId)) {
+          "GoalReminderEntity not found: $reminderId"
         }
-        next
+      val nextRevision = existing.scheduleRevision + 1L
+      val next =
+        existing.copy(
+          triggerDate = triggerDate,
+          triggerTime = triggerTime,
+          offsetMinutes = offsetMinutes,
+          isEnabled = isEnabled,
+          scheduleRevision = nextRevision,
+          scheduleState =
+            if (isEnabled) ReminderScheduleState.PENDING_SYNC else ReminderScheduleState.PAUSED,
+          updatedAtEpochMs = nowEpochMs,
+        )
+      reminderDao.updateGoalReminder(next)
+      deliveryDao.markPendingGoalDeliveriesStale(reminderId, nowEpochMs)
+      if (isEnabled) {
+        outboxCoordinator.stageScheduleAlarmLocked(
+          ownerType = ReminderOwnerType.GOAL,
+          reminderId = reminderId,
+          requestCode = next.requestCode,
+          targetScheduleRevision = nextRevision,
+          nowEpochMs = nowEpochMs,
+        )
+      } else {
+        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+          ownerType = ReminderOwnerType.GOAL,
+          reminderId = reminderId,
+          requestCode = next.requestCode,
+          targetScheduleRevision = nextRevision,
+          nowEpochMs = nowEpochMs,
+        )
       }
-    onOutboxCommitted()
-    return updated
-  }
+      next
+    }
 
   override suspend fun deleteTaskReminder(reminderId: String, nowEpochMs: Long): Boolean {
     val deleted =
@@ -373,45 +357,33 @@ internal class RoomReminderSyncRepository(
     return deleted
   }
 
-  override suspend fun deleteHabitReminder(reminderId: String, nowEpochMs: Long): Boolean {
-    val deleted =
-      database.withTransaction {
-        val existing = reminderDao.getHabitReminderById(reminderId) ?: return@withTransaction false
-        deliveryDao.markPendingHabitDeliveriesStale(reminderId, nowEpochMs)
-        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-          ownerType = ReminderOwnerType.HABIT,
-          reminderId = reminderId,
-          requestCode = existing.requestCode,
-          targetScheduleRevision = existing.scheduleRevision + 1L,
-          nowEpochMs = nowEpochMs,
-        )
-        reminderDao.deleteHabitReminderById(reminderId) > 0
-      }
-    if (deleted) {
-      onOutboxCommitted()
+  override suspend fun deleteHabitReminder(reminderId: String, nowEpochMs: Long): Boolean =
+    database.withTransaction {
+      val existing = reminderDao.getHabitReminderById(reminderId) ?: return@withTransaction false
+      deliveryDao.markPendingHabitDeliveriesStale(reminderId, nowEpochMs)
+      outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+        ownerType = ReminderOwnerType.HABIT,
+        reminderId = reminderId,
+        requestCode = existing.requestCode,
+        targetScheduleRevision = existing.scheduleRevision + 1L,
+        nowEpochMs = nowEpochMs,
+      )
+      reminderDao.deleteHabitReminderById(reminderId) > 0
     }
-    return deleted
-  }
 
-  override suspend fun deleteGoalReminder(reminderId: String, nowEpochMs: Long): Boolean {
-    val deleted =
-      database.withTransaction {
-        val existing = reminderDao.getGoalReminderById(reminderId) ?: return@withTransaction false
-        deliveryDao.markPendingGoalDeliveriesStale(reminderId, nowEpochMs)
-        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-          ownerType = ReminderOwnerType.GOAL,
-          reminderId = reminderId,
-          requestCode = existing.requestCode,
-          targetScheduleRevision = existing.scheduleRevision + 1L,
-          nowEpochMs = nowEpochMs,
-        )
-        reminderDao.deleteGoalReminderById(reminderId) > 0
-      }
-    if (deleted) {
-      onOutboxCommitted()
+  override suspend fun deleteGoalReminder(reminderId: String, nowEpochMs: Long): Boolean =
+    database.withTransaction {
+      val existing = reminderDao.getGoalReminderById(reminderId) ?: return@withTransaction false
+      deliveryDao.markPendingGoalDeliveriesStale(reminderId, nowEpochMs)
+      outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+        ownerType = ReminderOwnerType.GOAL,
+        reminderId = reminderId,
+        requestCode = existing.requestCode,
+        targetScheduleRevision = existing.scheduleRevision + 1L,
+        nowEpochMs = nowEpochMs,
+      )
+      reminderDao.deleteGoalReminderById(reminderId) > 0
     }
-    return deleted
-  }
 
   override fun observeTaskDeliveries(reminderId: String): Flow<List<TaskReminderDeliveryEntity>> =
     deliveryDao.observeTaskDeliveries(reminderId)

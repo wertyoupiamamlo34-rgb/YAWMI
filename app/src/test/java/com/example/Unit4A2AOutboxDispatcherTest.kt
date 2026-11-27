@@ -22,6 +22,9 @@ import com.example.data.local.db.PendingIntentIdentitySnapshot
 import com.example.data.local.db.YawmiDatabase
 import com.example.data.local.db.YawmiMetadataKeys
 import com.example.data.local.entity.AlarmSyncOutboxEntity
+import com.example.data.local.entity.GoalEntity
+import com.example.data.local.entity.GoalStatus
+import com.example.data.local.entity.HabitEntity
 import com.example.data.local.entity.OutboxAction
 import com.example.data.local.entity.OutboxStatus
 import com.example.data.local.entity.OutboxSystemTarget
@@ -895,6 +898,261 @@ class Unit4A2AOutboxDispatcherTest {
     assertEquals(
       ReminderScheduleState.FAILED_PERMANENT,
       db.reminderDao().getTaskReminderById("rem-expired")!!.scheduleState,
+    )
+  }
+
+  @Test
+  fun retryPolicy_followsFiveAttemptLimitWithApprovedBackoffs_andStopsAtFailedPermanent() = runBlocking<Unit> {
+    assertEquals(30_000L, AlarmOutboxDispatcher.BASE_BACKOFF_MS)
+    assertEquals(900_000L, AlarmOutboxDispatcher.MAX_BACKOFF_MS)
+    assertEquals(5, AlarmOutboxDispatcher.MAX_RETRY_ATTEMPTS)
+    assertEquals(30_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(1))
+    assertEquals(60_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(2))
+    assertEquals(120_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(3))
+    assertEquals(240_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(4))
+    assertEquals(480_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(5))
+    assertEquals(900_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(6))
+    assertEquals(900_000L, AlarmOutboxDispatcher.computeRetryBackoffMs(10))
+
+    val container = newContainer()
+    seedTaskWithReminder(
+      container = container,
+      taskId = "task-retry",
+      reminderId = "rem-retry",
+      triggerDate = "2026-11-27",
+      triggerTime = "12:00",
+    )
+    scheduler.nextScheduleOutcome = { _, _ -> AlarmScheduleOutcome.FailedRetryable("Transient failure") }
+
+    val expectedBackoffs = listOf(30_000L, 60_000L, 120_000L, 240_000L)
+    expectedBackoffs.forEachIndexed { idx, expectedDelay ->
+      val outcome = container.alarmOutboxDispatcher.drain("worker-retry-${idx + 1}")
+      assertTrue("Attempt ${idx + 1} should enter BackoffScheduled", outcome is DrainOutcome.BackoffScheduled)
+      assertEquals(expectedDelay, (outcome as DrainOutcome.BackoffScheduled).delayMs)
+      val row = db.alarmSyncOutboxDao().getAllOrdered().single()
+      assertEquals(OutboxStatus.PENDING, row.status)
+      assertEquals(idx + 1, row.attemptCount)
+      clock.epochMs += expectedDelay
+    }
+
+    // 5th failure transitions permanently to FAILED_PERMANENT with no 6th retry scheduled
+    val fifthOutcome = container.alarmOutboxDispatcher.drain("worker-retry-5")
+    assertTrue(fifthOutcome is DrainOutcome.Completed)
+    assertEquals(1, (fifthOutcome as DrainOutcome.Completed).failedPermanentCount)
+
+    val finalOutbox = db.alarmSyncOutboxDao().getAllOrdered().single()
+    assertEquals(OutboxStatus.FAILED_PERMANENT, finalOutbox.status)
+    assertEquals(5, finalOutbox.attemptCount)
+    assertEquals(
+      ReminderScheduleState.FAILED_PERMANENT,
+      db.reminderDao().getTaskReminderById("rem-retry")!!.scheduleState,
+    )
+    assertFalse(db.alarmSyncOutboxDao().hasActiveQueue())
+    assertEquals(5, scheduler.scheduledCalls.size)
+
+    // Advancing clock and draining again must NEVER create a 6th attempt
+    clock.epochMs += 3_600_000L
+    val postPermanentOutcome = container.alarmOutboxDispatcher.drain("worker-retry-6")
+    assertTrue(postPermanentOutcome is DrainOutcome.Completed)
+    assertEquals(0, (postPermanentOutcome as DrainOutcome.Completed).processedCount)
+    assertEquals(5, scheduler.scheduledCalls.size)
+  }
+
+  @Test
+  fun taskOnlyScope_ignoresHabitAndGoalOutboxCommands_andDrainsTaskOnly() = runBlocking<Unit> {
+    val container = newContainer()
+    val now = clock.currentEpochMs()
+
+    container.habitRepository.insertHabit(
+      HabitEntity(
+        id = "habit-1",
+        title = "Read 10 pages",
+        createdAtEpochMs = now,
+        updatedAtEpochMs = now,
+      )
+    )
+    container.reminderSyncRepository.createHabitReminder(
+      reminderId = "rem-habit-1",
+      habitId = "habit-1",
+      triggerDate = "2026-11-27",
+      triggerTime = "09:30",
+      offsetMinutes = 0,
+      nowEpochMs = now,
+    )
+
+    container.goalRepository.insertGoal(
+      GoalEntity(
+        id = "goal-1",
+        name = "Ship release",
+        startDate = "2026-11-27",
+        status = GoalStatus.ACTIVE,
+        createdAtEpochMs = now,
+        updatedAtEpochMs = now,
+      )
+    )
+    container.reminderSyncRepository.createGoalReminder(
+      reminderId = "rem-goal-1",
+      goalId = "goal-1",
+      triggerDate = "2026-11-27",
+      triggerTime = "09:45",
+      offsetMinutes = 0,
+      nowEpochMs = now,
+    )
+
+    // With only HABIT and GOAL rows pending, TASK-scoped queue must report inactive/empty
+    assertFalse(db.alarmSyncOutboxDao().hasActiveQueue())
+    assertTrue(db.alarmSyncOutboxDao().getPendingOrdered().isEmpty())
+
+    // Lease acquire + fenced claim must not touch HABIT/GOAL rows
+    val acquired = container.dispatcherLeaseManager.acquireOrRenewLease("worker-scope-1") as LeaseAcquireResult.Acquired
+    val habitEntry = db.alarmSyncOutboxDao().getAllOrdered().first { it.ownerType == ReminderOwnerType.HABIT }
+    val goalEntry = db.alarmSyncOutboxDao().getAllOrdered().first { it.ownerType == ReminderOwnerType.GOAL }
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().claimPendingFenced(
+        id = habitEntry.id,
+        leaseOwner = acquired.token.ownerId,
+        leaseGeneration = acquired.token.generation,
+        leaseGenerationStr = acquired.token.generation.toString(),
+        nowEpochMs = now,
+      ),
+    )
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().claimPendingFenced(
+        id = goalEntry.id,
+        leaseOwner = acquired.token.ownerId,
+        leaseGeneration = acquired.token.generation,
+        leaseGenerationStr = acquired.token.generation.toString(),
+        nowEpochMs = now,
+      ),
+    )
+    container.dispatcherLeaseManager.releaseLease(acquired.token)
+
+    // Add a TASK reminder and drain: ONLY TASK must be executed
+    seedTaskWithReminder(container, taskId = "task-only-1", reminderId = "rem-task-only-1")
+    assertTrue(db.alarmSyncOutboxDao().hasActiveQueue())
+    assertEquals(1, db.alarmSyncOutboxDao().getPendingOrdered().size)
+
+    val outcome = container.alarmOutboxDispatcher.drain("worker-scope-2") as DrainOutcome.Completed
+    assertEquals(1, outcome.processedCount)
+    assertEquals(1, outcome.succeededCount)
+    assertEquals(1, scheduler.scheduledCalls.size)
+    assertEquals("rem-task-only-1", scheduler.scheduledCalls.single().entry.reminderId)
+    assertEquals(ReminderOwnerType.TASK, scheduler.scheduledCalls.single().entry.ownerType)
+    assertEquals(0, notifCanceller.calls.size)
+
+    assertEquals(
+      ReminderScheduleState.SCHEDULED_EXACT,
+      db.reminderDao().getTaskReminderById("rem-task-only-1")!!.scheduleState,
+    )
+    assertEquals(
+      ReminderScheduleState.PENDING_SYNC,
+      db.reminderDao().getHabitReminderById("rem-habit-1")!!.scheduleState,
+    )
+    assertEquals(
+      ReminderScheduleState.PENDING_SYNC,
+      db.reminderDao().getGoalReminderById("rem-goal-1")!!.scheduleState,
+    )
+    assertEquals(OutboxStatus.PENDING, db.alarmSyncOutboxDao().getById(habitEntry.id)!!.status)
+    assertEquals(OutboxStatus.PENDING, db.alarmSyncOutboxDao().getById(goalEntry.id)!!.status)
+    assertFalse(db.alarmSyncOutboxDao().hasActiveQueue())
+  }
+
+  @Test
+  fun taskOnlyScope_habitAndGoalMutationsDoNotTriggerWorkManager_whileTaskMutationsDo() = runBlocking<Unit> {
+    val trigger = WorkManagerOutboxTrigger(context)
+    val container = newContainer(trigger = trigger)
+    val factory =
+      YawmiWorkerFactory(
+        dispatcherProvider = { container.alarmOutboxDispatcher },
+        drainTriggerProvider = { trigger },
+        hasActiveQueueProvider = { db.alarmSyncOutboxDao().hasActiveQueue() },
+      )
+    WorkManagerTestInitHelper.initializeTestWorkManager(
+      context,
+      Configuration.Builder()
+        .setExecutor(SynchronousExecutor())
+        .setTaskExecutor(SynchronousExecutor())
+        .setWorkerFactory(factory)
+        .build(),
+    )
+    val wm = WorkManager.getInstance(context)
+    val now = clock.currentEpochMs()
+
+    // Habit & Goal full CRUD + reminder sync + archive/status/delete must NOT enqueue WorkManager drain
+    container.habitRepository.insertHabit(
+      HabitEntity(id = "h-wm", title = "Walk", createdAtEpochMs = now, updatedAtEpochMs = now)
+    )
+    container.reminderSyncRepository.createHabitReminder(
+      reminderId = "rem-h-wm",
+      habitId = "h-wm",
+      triggerDate = "2026-11-27",
+      triggerTime = "10:00",
+      offsetMinutes = 0,
+      nowEpochMs = now,
+    )
+    container.reminderSyncRepository.updateHabitReminderSchedule(
+      reminderId = "rem-h-wm",
+      triggerDate = "2026-11-27",
+      triggerTime = "10:15",
+      offsetMinutes = 0,
+      isEnabled = true,
+      nowEpochMs = now + 100L,
+    )
+    container.habitRepository.setArchived("h-wm", isArchived = true, updatedAtEpochMs = now + 200L)
+    container.reminderSyncRepository.deleteHabitReminder("rem-h-wm", nowEpochMs = now + 300L)
+    container.habitRepository.deleteHabitById("h-wm")
+
+    container.goalRepository.insertGoal(
+      GoalEntity(
+        id = "g-wm",
+        name = "Milestone",
+        startDate = "2026-11-27",
+        createdAtEpochMs = now,
+        updatedAtEpochMs = now,
+      )
+    )
+    container.reminderSyncRepository.createGoalReminder(
+      reminderId = "rem-g-wm",
+      goalId = "g-wm",
+      triggerDate = "2026-11-27",
+      triggerTime = "11:00",
+      offsetMinutes = 0,
+      nowEpochMs = now,
+    )
+    container.reminderSyncRepository.updateGoalReminderSchedule(
+      reminderId = "rem-g-wm",
+      triggerDate = "2026-11-27",
+      triggerTime = "11:30",
+      offsetMinutes = 0,
+      isEnabled = true,
+      nowEpochMs = now + 100L,
+    )
+    container.goalRepository.updateStatus("g-wm", GoalStatus.COMPLETED, updatedAtEpochMs = now + 200L)
+    container.reminderSyncRepository.deleteGoalReminder("rem-g-wm", nowEpochMs = now + 300L)
+    container.goalRepository.deleteGoalById("g-wm")
+
+    assertTrue(wm.getWorkInfosForUniqueWorkFlow(WorkManagerOutboxTrigger.DRAIN_WORK_NAME).first().isEmpty())
+    assertEquals(0, scheduler.scheduledCalls.size)
+    assertEquals(0, scheduler.cancelledCalls.size)
+    assertEquals(0, notifCanceller.calls.size)
+    assertTrue(
+      db.alarmSyncOutboxDao().getAllOrdered().all {
+        it.ownerType != ReminderOwnerType.TASK &&
+          (it.status == OutboxStatus.PENDING || it.status == OutboxStatus.SUPERSEDED)
+      }
+    )
+
+    // Task reminder mutation MUST trigger WorkManager and drain only the TASK command
+    seedTaskWithReminder(container, taskId = "t-wm", reminderId = "rem-t-wm")
+    awaitWorkFinished(wm, WorkManagerOutboxTrigger.DRAIN_WORK_NAME, minCount = 1)
+
+    assertEquals(1, scheduler.scheduledCalls.size)
+    assertEquals("rem-t-wm", scheduler.scheduledCalls.single().entry.reminderId)
+    assertEquals(
+      ReminderScheduleState.SCHEDULED_EXACT,
+      db.reminderDao().getTaskReminderById("rem-t-wm")!!.scheduleState,
     )
   }
 }

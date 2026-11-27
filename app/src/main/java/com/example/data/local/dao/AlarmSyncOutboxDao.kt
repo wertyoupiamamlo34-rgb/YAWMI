@@ -91,10 +91,10 @@ interface AlarmSyncOutboxDao {
     newerSeq: Long,
   ): Int
 
-  @Query("SELECT EXISTS(SELECT 1 FROM alarm_sync_outbox WHERE status IN ('PENDING', 'CLAIMED'))")
+  @Query("SELECT EXISTS(SELECT 1 FROM alarm_sync_outbox WHERE status IN ('PENDING', 'CLAIMED') AND ownerType = 'TASK')")
   suspend fun hasActiveQueue(): Boolean
 
-  @Query("SELECT * FROM alarm_sync_outbox WHERE status = 'PENDING' ORDER BY seq ASC")
+  @Query("SELECT * FROM alarm_sync_outbox WHERE status = 'PENDING' AND ownerType = 'TASK' ORDER BY seq ASC")
   suspend fun getPendingOrdered(): List<AlarmSyncOutboxEntity>
 
   @Query(
@@ -104,6 +104,7 @@ interface AlarmSyncOutboxDao {
         claimedLeaseGeneration = NULL,
         claimedAtEpochMs = NULL
     WHERE status = 'CLAIMED'
+      AND ownerType = 'TASK'
       AND (claimedLeaseGeneration IS NULL OR claimedLeaseGeneration < :newGeneration)
     """
   )
@@ -116,6 +117,7 @@ interface AlarmSyncOutboxDao {
         claimedLeaseGeneration = :leaseGeneration,
         claimedAtEpochMs = :nowEpochMs
     WHERE id = :id
+      AND ownerType = 'TASK'
       AND status = 'PENDING'
       AND EXISTS (
         SELECT 1 FROM app_metadata AS ownerMeta
@@ -149,6 +151,7 @@ interface AlarmSyncOutboxDao {
         lastAttemptAtEpochMs = :nowEpochMs,
         failureReason = NULL
     WHERE id = :id
+      AND ownerType = 'TASK'
       AND status = 'CLAIMED'
       AND claimedLeaseGeneration = :leaseGeneration
       AND EXISTS (
@@ -183,6 +186,7 @@ interface AlarmSyncOutboxDao {
         lastAttemptAtEpochMs = :nowEpochMs,
         failureReason = :failureReason
     WHERE id = :id
+      AND ownerType = 'TASK'
       AND status = 'CLAIMED'
       AND claimedLeaseGeneration = :leaseGeneration
       AND EXISTS (
@@ -214,6 +218,7 @@ interface AlarmSyncOutboxDao {
         lastAttemptAtEpochMs = :nowEpochMs,
         failureReason = :failureReason
     WHERE id = :id
+      AND ownerType = 'TASK'
       AND status = 'CLAIMED'
       AND claimedLeaseGeneration = :leaseGeneration
       AND EXISTS (
@@ -244,6 +249,7 @@ interface AlarmSyncOutboxDao {
         lastAttemptAtEpochMs = :nowEpochMs,
         failureReason = :failureReason
     WHERE id = :id
+      AND ownerType = 'TASK'
       AND status = 'CLAIMED'
       AND claimedLeaseGeneration = :leaseGeneration
       AND EXISTS (
@@ -269,7 +275,8 @@ interface AlarmSyncOutboxDao {
     """
     SELECT EXISTS(
       SELECT 1 FROM alarm_sync_outbox
-      WHERE systemTarget = 'ALARM_MANAGER'
+      WHERE ownerType = 'TASK'
+        AND systemTarget = 'ALARM_MANAGER'
         AND pendingIntentIdentityKey = :pendingIntentIdentityKey
         AND seq > :currentSeq
         AND status IN ('PENDING', 'CLAIMED', 'SUCCEEDED')
@@ -285,7 +292,8 @@ interface AlarmSyncOutboxDao {
     """
     SELECT EXISTS(
       SELECT 1 FROM alarm_sync_outbox
-      WHERE systemTarget = 'NOTIFICATION_MANAGER'
+      WHERE ownerType = 'TASK'
+        AND systemTarget = 'NOTIFICATION_MANAGER'
         AND notificationTag = :notificationTag
         AND notificationId = :notificationId
         AND seq > :currentSeq

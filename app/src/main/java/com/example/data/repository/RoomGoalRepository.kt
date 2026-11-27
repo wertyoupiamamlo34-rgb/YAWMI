@@ -19,7 +19,6 @@ class RoomGoalRepository(
   private val reminderDao: ReminderDao,
   private val deliveryDao: ReminderDeliveryDao,
   private val outboxCoordinator: ReminderOutboxCoordinator,
-  private val onOutboxCommitted: suspend () -> Unit = {},
 ) : GoalRepository {
   override fun observeActiveGoals(): Flow<List<GoalEntity>> = goalDao.observeActiveGoals()
 
@@ -37,67 +36,51 @@ class RoomGoalRepository(
     id: String,
     status: GoalStatus,
     updatedAtEpochMs: Long,
-  ): Int {
-    var stagedOutbox = false
-    val updated =
-      database.withTransaction {
-        val count = goalDao.updateStatus(id, status, updatedAtEpochMs)
-        if (count > 0 && status != GoalStatus.ACTIVE) {
-          val reminders = reminderDao.getGoalRemindersByGoalId(id)
-          for (reminder in reminders) {
-            deliveryDao.markPendingGoalDeliveriesStale(reminder.id, updatedAtEpochMs)
-            if (reminder.isEnabled) {
-              val nextRev = reminder.scheduleRevision + 1L
-              reminderDao.updateGoalReminder(
-                reminder.copy(
-                  isEnabled = false,
-                  scheduleRevision = nextRev,
-                  updatedAtEpochMs = updatedAtEpochMs,
-                )
-              )
-              outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-                ownerType = ReminderOwnerType.GOAL,
-                reminderId = reminder.id,
-                requestCode = reminder.requestCode,
-                targetScheduleRevision = nextRev,
-                nowEpochMs = updatedAtEpochMs,
-              )
-              stagedOutbox = true
-            }
-          }
-        }
-        count
-      }
-    if (stagedOutbox) {
-      onOutboxCommitted()
-    }
-    return updated
-  }
-
-  override suspend fun deleteGoalById(id: String): Int {
-    var stagedOutbox = false
-    val deleted =
-      database.withTransaction {
-        val now = System.currentTimeMillis()
+  ): Int =
+    database.withTransaction {
+      val count = goalDao.updateStatus(id, status, updatedAtEpochMs)
+      if (count > 0 && status != GoalStatus.ACTIVE) {
         val reminders = reminderDao.getGoalRemindersByGoalId(id)
         for (reminder in reminders) {
-          deliveryDao.markPendingGoalDeliveriesStale(reminder.id, now)
-          outboxCoordinator.stageCancelAlarmAndNotificationLocked(
-            ownerType = ReminderOwnerType.GOAL,
-            reminderId = reminder.id,
-            requestCode = reminder.requestCode,
-            targetScheduleRevision = reminder.scheduleRevision + 1L,
-            nowEpochMs = now,
-          )
-          stagedOutbox = true
+          deliveryDao.markPendingGoalDeliveriesStale(reminder.id, updatedAtEpochMs)
+          if (reminder.isEnabled) {
+            val nextRev = reminder.scheduleRevision + 1L
+            reminderDao.updateGoalReminder(
+              reminder.copy(
+                isEnabled = false,
+                scheduleRevision = nextRev,
+                updatedAtEpochMs = updatedAtEpochMs,
+              )
+            )
+            outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+              ownerType = ReminderOwnerType.GOAL,
+              reminderId = reminder.id,
+              requestCode = reminder.requestCode,
+              targetScheduleRevision = nextRev,
+              nowEpochMs = updatedAtEpochMs,
+            )
+          }
         }
-        goalDao.deleteGoalById(id)
       }
-    if (stagedOutbox) {
-      onOutboxCommitted()
+      count
     }
-    return deleted
-  }
+
+  override suspend fun deleteGoalById(id: String): Int =
+    database.withTransaction {
+      val now = System.currentTimeMillis()
+      val reminders = reminderDao.getGoalRemindersByGoalId(id)
+      for (reminder in reminders) {
+        deliveryDao.markPendingGoalDeliveriesStale(reminder.id, now)
+        outboxCoordinator.stageCancelAlarmAndNotificationLocked(
+          ownerType = ReminderOwnerType.GOAL,
+          reminderId = reminder.id,
+          requestCode = reminder.requestCode,
+          targetScheduleRevision = reminder.scheduleRevision + 1L,
+          nowEpochMs = now,
+        )
+      }
+      goalDao.deleteGoalById(id)
+    }
 
   override fun observeLinkedTasks(goalId: String): Flow<List<GoalTaskCrossRef>> =
     goalDao.observeLinkedTasks(goalId)

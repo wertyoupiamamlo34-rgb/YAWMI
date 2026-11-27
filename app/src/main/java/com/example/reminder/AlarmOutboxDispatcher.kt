@@ -163,6 +163,14 @@ class AlarmOutboxDispatcher(
 
           is ClaimStepResult.Claimed -> {
             val claimedEntry = claimStep.entry
+            if (claimedEntry.ownerType != ReminderOwnerType.TASK) {
+              releasedNormally = true
+              return DrainOutcome.RetryableError(
+                reason = "Non-TASK outbox command is out of scope for Unit 4A.2A: ${claimedEntry.ownerType}",
+                processedCount = processedCount,
+                leaseToken = null,
+              )
+            }
             when (val execPlan = buildExecutionPlan(claimedEntry)) {
               is ExecutionPlan.Superseded -> {
                 markSuperseded(claimedEntry, currentToken, execPlan.reason)
@@ -316,6 +324,9 @@ class AlarmOutboxDispatcher(
   }
 
   private suspend fun buildExecutionPlan(entry: AlarmSyncOutboxEntity): ExecutionPlan {
+    require(entry.ownerType == ReminderOwnerType.TASK) {
+      "Unit 4A.2A dispatcher executes TASK reminders only, got ${entry.ownerType}"
+    }
     if (hasNewerCommandForTarget(entry)) {
       return ExecutionPlan.Superseded("Superseded by newer outbox sequence")
     }
@@ -439,6 +450,9 @@ class AlarmOutboxDispatcher(
     token: LeaseToken,
     systemResult: ExternalExecutionResult.Success,
   ): FencedCommitResult {
+    require(entry.ownerType == ReminderOwnerType.TASK) {
+      "Unit 4A.2A dispatcher commits TASK reminders only, got ${entry.ownerType}"
+    }
     return try {
       database.withTransaction {
         if (hasNewerCommandForTarget(entry)) {
@@ -671,6 +685,9 @@ class AlarmOutboxDispatcher(
   }
 
   private suspend fun hasNewerCommandForTarget(entry: AlarmSyncOutboxEntity): Boolean {
+    if (entry.ownerType != ReminderOwnerType.TASK) {
+      return false
+    }
     return when (entry.systemTarget) {
       OutboxSystemTarget.ALARM_MANAGER ->
         outboxDao.hasNewerAlarmCommand(entry.pendingIntentIdentityKey, entry.seq)
@@ -687,40 +704,18 @@ class AlarmOutboxDispatcher(
     ownerType: ReminderOwnerType,
     reminderId: String,
   ): ReminderSnapshot? {
-    return when (ownerType) {
-      ReminderOwnerType.TASK ->
-        reminderDao.getTaskReminderById(reminderId)?.let {
-          ReminderSnapshot(
-            id = it.id,
-            triggerDate = it.triggerDate,
-            triggerTime = it.triggerTime,
-            scheduleRevision = it.scheduleRevision,
-            isEnabled = it.isEnabled,
-            scheduleState = it.scheduleState,
-          )
-        }
-      ReminderOwnerType.HABIT ->
-        reminderDao.getHabitReminderById(reminderId)?.let {
-          ReminderSnapshot(
-            id = it.id,
-            triggerDate = it.triggerDate,
-            triggerTime = it.triggerTime,
-            scheduleRevision = it.scheduleRevision,
-            isEnabled = it.isEnabled,
-            scheduleState = it.scheduleState,
-          )
-        }
-      ReminderOwnerType.GOAL ->
-        reminderDao.getGoalReminderById(reminderId)?.let {
-          ReminderSnapshot(
-            id = it.id,
-            triggerDate = it.triggerDate,
-            triggerTime = it.triggerTime,
-            scheduleRevision = it.scheduleRevision,
-            isEnabled = it.isEnabled,
-            scheduleState = it.scheduleState,
-          )
-        }
+    if (ownerType != ReminderOwnerType.TASK) {
+      return null
+    }
+    return reminderDao.getTaskReminderById(reminderId)?.let {
+      ReminderSnapshot(
+        id = it.id,
+        triggerDate = it.triggerDate,
+        triggerTime = it.triggerTime,
+        scheduleRevision = it.scheduleRevision,
+        isEnabled = it.isEnabled,
+        scheduleState = it.scheduleState,
+      )
     }
   }
 
@@ -731,35 +726,21 @@ class AlarmOutboxDispatcher(
     scheduleState: ReminderScheduleState,
     updatedAtEpochMs: Long,
   ): Int {
-    return when (ownerType) {
-      ReminderOwnerType.TASK ->
-        reminderDao.updateTaskReminderScheduleStateIfRevision(
-          id = reminderId,
-          expectedRevision = expectedRevision,
-          scheduleState = scheduleState,
-          updatedAtEpochMs = updatedAtEpochMs,
-        )
-      ReminderOwnerType.HABIT ->
-        reminderDao.updateHabitReminderScheduleStateIfRevision(
-          id = reminderId,
-          expectedRevision = expectedRevision,
-          scheduleState = scheduleState,
-          updatedAtEpochMs = updatedAtEpochMs,
-        )
-      ReminderOwnerType.GOAL ->
-        reminderDao.updateGoalReminderScheduleStateIfRevision(
-          id = reminderId,
-          expectedRevision = expectedRevision,
-          scheduleState = scheduleState,
-          updatedAtEpochMs = updatedAtEpochMs,
-        )
+    if (ownerType != ReminderOwnerType.TASK) {
+      return 0
     }
+    return reminderDao.updateTaskReminderScheduleStateIfRevision(
+      id = reminderId,
+      expectedRevision = expectedRevision,
+      scheduleState = scheduleState,
+      updatedAtEpochMs = updatedAtEpochMs,
+    )
   }
 
   companion object {
     const val BASE_BACKOFF_MS = 30_000L
-    const val MAX_BACKOFF_MS = 1_800_000L
-    const val MAX_RETRY_ATTEMPTS = 8
+    const val MAX_BACKOFF_MS = 900_000L
+    const val MAX_RETRY_ATTEMPTS = 5
 
     fun computeRetryBackoffMs(attemptCountAfterFailure: Int): Long {
       val shift = (attemptCountAfterFailure - 1).coerceIn(0, 10)

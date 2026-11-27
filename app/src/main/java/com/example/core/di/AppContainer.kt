@@ -145,7 +145,6 @@ class DefaultAppContainer(
       reminderDao = database.reminderDao(),
       deliveryDao = database.reminderDeliveryDao(),
       outboxCoordinator = outboxCoordinator,
-      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
@@ -156,7 +155,6 @@ class DefaultAppContainer(
       reminderDao = database.reminderDao(),
       deliveryDao = database.reminderDeliveryDao(),
       outboxCoordinator = outboxCoordinator,
-      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
