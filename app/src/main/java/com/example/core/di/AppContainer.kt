@@ -22,6 +22,15 @@ import com.example.domain.repository.ReminderSyncRepository
 import com.example.domain.repository.TaskRepository
 import com.example.domain.task.TaskReminderUseCases
 import com.example.domain.task.TaskUseCases
+import com.example.reminder.AlarmOutboxDispatcher
+import com.example.reminder.AlarmScheduler
+import com.example.reminder.AndroidAlarmManagerScheduler
+import com.example.reminder.DispatcherLeaseManager
+import com.example.reminder.NotificationCancellationExecutor
+import com.example.reminder.OutboxDrainTrigger
+import com.example.reminder.PendingIntentFactory
+import com.example.reminder.SystemNotificationCanceller
+import com.example.reminder.WorkManagerOutboxTrigger
 
 interface AppContainer {
   val appearanceRepository: AppAppearanceRepository
@@ -33,6 +42,8 @@ interface AppContainer {
   val goalRepository: GoalRepository
   val noteRepository: NoteRepository
   val reminderSyncRepository: ReminderSyncRepository
+  val outboxDrainTrigger: OutboxDrainTrigger
+    get() = OutboxDrainTrigger.NoOp
   val taskUseCases: TaskUseCases
   val taskReminderUseCases: TaskReminderUseCases
     get() = TaskReminderUseCases(taskRepository, reminderSyncRepository, localClock)
@@ -42,6 +53,10 @@ interface AppContainer {
 class DefaultAppContainer(
   context: Context,
   databaseProvider: ((Context) -> YawmiDatabase)? = null,
+  localClockProvider: (() -> LocalClock)? = null,
+  alarmSchedulerProvider: ((Context, PendingIntentFactory) -> AlarmScheduler)? = null,
+  notificationCancellerProvider: ((Context) -> NotificationCancellationExecutor)? = null,
+  outboxDrainTriggerProvider: ((Context) -> OutboxDrainTrigger)? = null,
 ) : AppContainer {
   private val appContext = context.applicationContext
 
@@ -49,10 +64,50 @@ class DefaultAppContainer(
     DataStoreAppAppearanceRepository(appContext)
   }
 
-  override val localClock: LocalClock by lazy { SystemLocalClock() }
+  override val localClock: LocalClock by lazy {
+    localClockProvider?.invoke() ?: SystemLocalClock()
+  }
 
   override val database: YawmiDatabase by lazy {
     databaseProvider?.invoke(appContext) ?: YawmiDatabase.build(appContext)
+  }
+
+  val pendingIntentFactory: PendingIntentFactory by lazy {
+    PendingIntentFactory(appContext)
+  }
+
+  val alarmScheduler: AlarmScheduler by lazy {
+    alarmSchedulerProvider?.invoke(appContext, pendingIntentFactory)
+      ?: AndroidAlarmManagerScheduler(appContext, pendingIntentFactory)
+  }
+
+  val notificationCanceller: NotificationCancellationExecutor by lazy {
+    notificationCancellerProvider?.invoke(appContext) ?: SystemNotificationCanceller(appContext)
+  }
+
+  val dispatcherLeaseManager: DispatcherLeaseManager by lazy {
+    DispatcherLeaseManager(
+      database = database,
+      appMetadataDao = database.appMetadataDao(),
+      alarmSyncOutboxDao = database.alarmSyncOutboxDao(),
+      localClock = localClock,
+    )
+  }
+
+  val alarmOutboxDispatcher: AlarmOutboxDispatcher by lazy {
+    AlarmOutboxDispatcher(
+      database = database,
+      outboxDao = database.alarmSyncOutboxDao(),
+      reminderDao = database.reminderDao(),
+      leaseManager = dispatcherLeaseManager,
+      alarmScheduler = alarmScheduler,
+      notificationCanceller = notificationCanceller,
+      localClock = localClock,
+    )
+  }
+
+  override val outboxDrainTrigger: OutboxDrainTrigger by lazy {
+    outboxDrainTriggerProvider?.invoke(appContext) ?: WorkManagerOutboxTrigger(appContext)
   }
 
   private val outboxCoordinator: ReminderOutboxCoordinator by lazy {
@@ -78,6 +133,7 @@ class DefaultAppContainer(
       outboxCoordinator = outboxCoordinator,
       localClock = localClock,
       goalDao = database.goalDao(),
+      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
@@ -89,6 +145,7 @@ class DefaultAppContainer(
       reminderDao = database.reminderDao(),
       deliveryDao = database.reminderDeliveryDao(),
       outboxCoordinator = outboxCoordinator,
+      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
@@ -99,6 +156,7 @@ class DefaultAppContainer(
       reminderDao = database.reminderDao(),
       deliveryDao = database.reminderDeliveryDao(),
       outboxCoordinator = outboxCoordinator,
+      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
@@ -114,6 +172,7 @@ class DefaultAppContainer(
       outboxDao = database.alarmSyncOutboxDao(),
       metadataDao = database.appMetadataDao(),
       outboxCoordinator = outboxCoordinator,
+      onOutboxCommitted = { outboxDrainTrigger.requestDrainNow() },
     )
   }
 
