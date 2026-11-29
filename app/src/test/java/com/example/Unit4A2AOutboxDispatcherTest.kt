@@ -1057,6 +1057,84 @@ class Unit4A2AOutboxDispatcherTest {
     assertEquals(OutboxStatus.PENDING, db.alarmSyncOutboxDao().getById(habitEntry.id)!!.status)
     assertEquals(OutboxStatus.PENDING, db.alarmSyncOutboxDao().getById(goalEntry.id)!!.status)
     assertFalse(db.alarmSyncOutboxDao().hasActiveQueue())
+
+    // Stale CLAIMED recovery, fenced lifecycle updates, and newer-command checks must also ignore HABIT/GOAL rows
+    db.alarmSyncOutboxDao().updateLifecycle(
+      id = habitEntry.id,
+      status = OutboxStatus.CLAIMED,
+      claimedLeaseGeneration = 1L,
+      claimedAtEpochMs = now,
+      attemptCount = 0,
+      lastAttemptAtEpochMs = null,
+      failureReason = null,
+    )
+    db.alarmSyncOutboxDao().updateLifecycle(
+      id = goalEntry.id,
+      status = OutboxStatus.CLAIMED,
+      claimedLeaseGeneration = 1L,
+      claimedAtEpochMs = now,
+      attemptCount = 0,
+      lastAttemptAtEpochMs = null,
+      failureReason = null,
+    )
+    val lease3 = container.dispatcherLeaseManager.acquireOrRenewLease("worker-scope-3") as LeaseAcquireResult.Acquired
+    assertEquals(0, lease3.recoveredStaleClaimedCount)
+    assertEquals(0, db.alarmSyncOutboxDao().recoverStaleClaimedBeforeGeneration(lease3.token.generation + 1L))
+    assertEquals(OutboxStatus.CLAIMED, db.alarmSyncOutboxDao().getById(habitEntry.id)!!.status)
+    assertEquals(OutboxStatus.CLAIMED, db.alarmSyncOutboxDao().getById(goalEntry.id)!!.status)
+
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().commitClaimedFenced(
+        id = habitEntry.id,
+        leaseOwner = lease3.token.ownerId,
+        leaseGeneration = lease3.token.generation,
+        leaseGenerationStr = lease3.token.generation.toString(),
+        nowEpochMs = now,
+      ),
+    )
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().returnClaimedToPendingForRetryFenced(
+        id = habitEntry.id,
+        leaseOwner = lease3.token.ownerId,
+        leaseGeneration = lease3.token.generation,
+        leaseGenerationStr = lease3.token.generation.toString(),
+        nowEpochMs = now,
+        failureReason = "should-not-touch-habit",
+      ),
+    )
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().markClaimedFailedPermanentFenced(
+        id = goalEntry.id,
+        leaseOwner = lease3.token.ownerId,
+        leaseGeneration = lease3.token.generation,
+        leaseGenerationStr = lease3.token.generation.toString(),
+        nowEpochMs = now,
+        failureReason = "should-not-touch-goal",
+      ),
+    )
+    assertEquals(
+      0,
+      db.alarmSyncOutboxDao().markClaimedSupersededFenced(
+        id = goalEntry.id,
+        leaseOwner = lease3.token.ownerId,
+        leaseGeneration = lease3.token.generation,
+        leaseGenerationStr = lease3.token.generation.toString(),
+        nowEpochMs = now,
+        failureReason = "should-not-touch-goal",
+      ),
+    )
+    assertFalse(db.alarmSyncOutboxDao().hasNewerAlarmCommand(habitEntry.pendingIntentIdentityKey, 0L))
+    assertFalse(
+      db.alarmSyncOutboxDao().hasNewerNotificationCommand(
+        notificationTag = goalEntry.notificationTag.orEmpty(),
+        notificationId = goalEntry.notificationId ?: PendingIntentIdentitySnapshot.DEFAULT_NOTIFICATION_ID,
+        currentSeq = 0L,
+      )
+    )
+    container.dispatcherLeaseManager.releaseLease(lease3.token)
   }
 
   @Test

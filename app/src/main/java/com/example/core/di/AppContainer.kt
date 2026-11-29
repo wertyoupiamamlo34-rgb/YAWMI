@@ -22,15 +22,26 @@ import com.example.domain.repository.ReminderSyncRepository
 import com.example.domain.repository.TaskRepository
 import com.example.domain.task.TaskReminderUseCases
 import com.example.domain.task.TaskUseCases
+import com.example.reminder.AlarmFireHandler
 import com.example.reminder.AlarmOutboxDispatcher
 import com.example.reminder.AlarmScheduler
 import com.example.reminder.AndroidAlarmManagerScheduler
+import com.example.reminder.AndroidNotificationPoster
 import com.example.reminder.DispatcherLeaseManager
+import com.example.reminder.NotificationActionHandler
 import com.example.reminder.NotificationCancellationExecutor
+import com.example.reminder.NotificationChannelManager
+import com.example.reminder.NotificationDeliveryEngine
+import com.example.reminder.NotificationPendingIntentFactory
+import com.example.reminder.NotificationPoster
 import com.example.reminder.OutboxDrainTrigger
 import com.example.reminder.PendingIntentFactory
+import com.example.reminder.ReminderReconciler
 import com.example.reminder.SystemNotificationCanceller
+import com.example.reminder.SystemReconciliationTrigger
 import com.example.reminder.WorkManagerOutboxTrigger
+import com.example.reminder.WorkManagerSystemReconciliationTrigger
+import kotlinx.coroutines.flow.first
 
 interface AppContainer {
   val appearanceRepository: AppAppearanceRepository
@@ -44,6 +55,8 @@ interface AppContainer {
   val reminderSyncRepository: ReminderSyncRepository
   val outboxDrainTrigger: OutboxDrainTrigger
     get() = OutboxDrainTrigger.NoOp
+  val systemReconciliationTrigger: SystemReconciliationTrigger
+    get() = SystemReconciliationTrigger.NoOp
   val taskUseCases: TaskUseCases
   val taskReminderUseCases: TaskReminderUseCases
     get() = TaskReminderUseCases(taskRepository, reminderSyncRepository, localClock)
@@ -57,6 +70,8 @@ class DefaultAppContainer(
   alarmSchedulerProvider: ((Context, PendingIntentFactory) -> AlarmScheduler)? = null,
   notificationCancellerProvider: ((Context) -> NotificationCancellationExecutor)? = null,
   outboxDrainTriggerProvider: ((Context) -> OutboxDrainTrigger)? = null,
+  notificationPosterProvider: ((Context) -> NotificationPoster)? = null,
+  systemReconciliationTriggerProvider: ((Context) -> SystemReconciliationTrigger)? = null,
 ) : AppContainer {
   private val appContext = context.applicationContext
 
@@ -195,5 +210,80 @@ class DefaultAppContainer(
       categoryRepository = categoryRepository,
       localClock = localClock,
     )
+  }
+
+  val notificationChannelManager: NotificationChannelManager by lazy {
+    NotificationChannelManager(appContext)
+  }
+
+  val notificationPoster: NotificationPoster by lazy {
+    notificationPosterProvider?.invoke(appContext) ?: AndroidNotificationPoster(appContext)
+  }
+
+  val notificationPendingIntentFactory: NotificationPendingIntentFactory by lazy {
+    NotificationPendingIntentFactory(appContext)
+  }
+
+  val notificationDeliveryEngine: NotificationDeliveryEngine by lazy {
+    NotificationDeliveryEngine(
+      context = appContext,
+      database = database,
+      taskDao = database.taskDao(),
+      reminderDao = database.reminderDao(),
+      deliveryDao = database.reminderDeliveryDao(),
+      channelManager = notificationChannelManager,
+      notificationPoster = notificationPoster,
+      notificationCanceller = notificationCanceller,
+      pendingIntentFactory = notificationPendingIntentFactory,
+      localClock = localClock,
+      languageProvider = { appearanceRepository.appearanceState.first().language },
+    )
+  }
+
+  val alarmFireHandler: AlarmFireHandler by lazy {
+    AlarmFireHandler(
+      deliveryEngine = notificationDeliveryEngine,
+      reminderSyncRepository = reminderSyncRepository,
+      localClock = localClock,
+    )
+  }
+
+  val notificationActionHandler: NotificationActionHandler by lazy {
+    NotificationActionHandler(
+      taskRepository = taskRepository,
+      reminderDao = database.reminderDao(),
+      deliveryDao = database.reminderDeliveryDao(),
+      taskUseCases = taskUseCases,
+      taskReminderUseCases = taskReminderUseCases,
+      notificationCanceller = notificationCanceller,
+    )
+  }
+
+  val reminderReconciler: ReminderReconciler by lazy {
+    ReminderReconciler(
+      context = appContext,
+      database = database,
+      taskDao = database.taskDao(),
+      reminderDao = database.reminderDao(),
+      deliveryDao = database.reminderDeliveryDao(),
+      outboxDao = database.alarmSyncOutboxDao(),
+      appMetadataDao = database.appMetadataDao(),
+      outboxCoordinator = outboxCoordinator,
+      alarmScheduler = alarmScheduler,
+      notificationDeliveryEngine = notificationDeliveryEngine,
+      outboxDrainTrigger = outboxDrainTrigger,
+      localClock = localClock,
+    )
+  }
+
+  override val systemReconciliationTrigger: SystemReconciliationTrigger by lazy {
+    systemReconciliationTriggerProvider?.invoke(appContext)
+      ?: WorkManagerSystemReconciliationTrigger(
+        appContext = appContext,
+        databaseProvider = { database },
+        isReconcileNeededOnResumeProvider = { reminderReconciler.isReconciliationNeededOnResume() },
+        hasActiveOutboxQueueProvider = { database.alarmSyncOutboxDao().hasActiveQueue() },
+        outboxDrainTriggerProvider = { outboxDrainTrigger },
+      )
   }
 }

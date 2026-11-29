@@ -36,6 +36,9 @@ internal class RoomReminderSyncRepository(
   override suspend fun getTaskReminders(taskId: String): List<TaskReminderEntity> =
     reminderDao.getTaskRemindersByTaskId(taskId)
 
+  override suspend fun getTaskReminderById(reminderId: String): TaskReminderEntity? =
+    reminderDao.getTaskReminderById(reminderId)
+
   override fun observeHabitReminders(habitId: String): Flow<List<HabitReminderEntity>> =
     reminderDao.observeHabitReminders(habitId)
 

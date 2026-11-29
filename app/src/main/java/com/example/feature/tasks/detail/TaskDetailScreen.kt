@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
@@ -35,14 +37,12 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Update
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,12 +90,19 @@ import com.example.data.local.entity.TaskPriority
 import com.example.data.local.entity.TaskStatus
 import com.example.domain.category.CategoryUseCases
 import com.example.domain.repository.TaskRepository
+import com.example.domain.task.TaskReminderUseCases
 import com.example.domain.task.TaskUseCases
 import com.example.feature.tasks.components.CategoryManagerSheet
 import com.example.feature.tasks.components.CategoryTokens
 import com.example.feature.tasks.components.TaskEditorSheet
 import com.example.feature.tasks.components.labelRes
 import com.example.feature.tasks.components.toLocalizedMessage
+import com.example.ui.components.YawmiMetallicAlertDialog
+import com.example.ui.components.YawmiMetallicDatePickerDialog
+import com.example.ui.components.YawmiMetallicDialogConfirmButton
+import com.example.ui.components.YawmiMetallicOutlinedButton
+import com.example.ui.components.yawmiMetallicDatePickerColors
+import com.example.ui.components.yawmiScreenBackground
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalYawmiSemanticColors
 import java.time.Instant
@@ -116,6 +123,7 @@ fun TaskDetailScreen(
   onNavigateBack: () -> Unit,
   onShowSnackbar: ((String) -> Unit)? = null,
   modifier: Modifier = Modifier,
+  taskReminderUseCases: TaskReminderUseCases? = null,
 ) {
   val viewModel: TaskDetailViewModel =
     viewModel(
@@ -127,6 +135,7 @@ fun TaskDetailScreen(
           categoryUseCases = categoryUseCases,
           taskUseCases = taskUseCases,
           localClock = localClock,
+          taskReminderUseCases = taskReminderUseCases,
         ),
     )
 
@@ -160,7 +169,21 @@ fun TaskDetailScreen(
         is TaskDetailUiEvent.ActionSucceeded -> emitFeedback(context.getString(event.messageRes))
         is TaskDetailUiEvent.PostponeSucceeded ->
           emitFeedback(context.getString(R.string.task_detail_msg_postponed, event.formattedDate))
+        is TaskDetailUiEvent.RecurringTaskCompleted ->
+          emitFeedback(
+            context.getString(R.string.task_detail_msg_completed_recurring, event.nextScheduledDate)
+          )
+        is TaskDetailUiEvent.ReminderSnoozed ->
+          emitFeedback(
+            context.getString(
+              R.string.task_detail_reminder_msg_snoozed,
+              event.triggerDate,
+              event.triggerTime,
+            )
+          )
         is TaskDetailUiEvent.ActionFailed -> emitFeedback(event.error.toLocalizedMessage(context))
+        is TaskDetailUiEvent.ReminderActionFailed ->
+          emitFeedback(event.error.toLocalizedMessage(context))
         TaskDetailUiEvent.Deleted -> {
           emitFeedback(context.getString(R.string.task_detail_msg_deleted))
           onNavigateBack()
@@ -190,6 +213,8 @@ fun TaskDetailScreen(
         emitFeedback(context.getString(R.string.task_detail_msg_updated))
       },
       onDismiss = { showEditor = false },
+      taskReminderUseCases = taskReminderUseCases,
+      onPartialSaveWarning = emitFeedback,
     )
   }
 
@@ -202,34 +227,36 @@ fun TaskDetailScreen(
   }
 
   if (showCancelDialog && loadedState != null) {
-    AlertDialog(
+    YawmiMetallicAlertDialog(
       onDismissRequest = { showCancelDialog = false },
+      icon = {
+        Icon(
+          imageVector = Icons.Outlined.Block,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(18.dp),
+        )
+      },
       title = { Text(stringResource(R.string.task_cancel_dialog_title)) },
       text = {
         Text(stringResource(R.string.task_cancel_dialog_message, loadedState.task.title))
       },
       confirmButton = {
-        Button(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             showCancelDialog = false
             viewModel.cancelTask()
           },
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.error,
-              contentColor = MaterialTheme.colorScheme.onError,
-            ),
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("task_detail_cancel_confirm_btn"),
+          isDestructive = true,
+          modifier = Modifier.testTag("task_detail_cancel_confirm_btn"),
         ) {
           Text(stringResource(R.string.task_cancel_confirm_action))
         }
       },
       dismissButton = {
-        TextButton(
+        YawmiMetallicOutlinedButton(
           onClick = { showCancelDialog = false },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("task_detail_cancel_dismiss_btn"),
+          modifier = Modifier.testTag("task_detail_cancel_dismiss_btn"),
         ) {
           Text(stringResource(R.string.action_close))
         }
@@ -239,34 +266,36 @@ fun TaskDetailScreen(
   }
 
   if (showDeleteDialog && loadedState != null) {
-    AlertDialog(
+    YawmiMetallicAlertDialog(
       onDismissRequest = { showDeleteDialog = false },
+      icon = {
+        Icon(
+          imageVector = Icons.Outlined.DeleteOutline,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(18.dp),
+        )
+      },
       title = { Text(stringResource(R.string.task_delete_dialog_title)) },
       text = {
         Text(stringResource(R.string.task_delete_dialog_message, loadedState.task.title))
       },
       confirmButton = {
-        Button(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             showDeleteDialog = false
             viewModel.deleteTask()
           },
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.error,
-              contentColor = MaterialTheme.colorScheme.onError,
-            ),
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("task_detail_delete_confirm_btn"),
+          isDestructive = true,
+          modifier = Modifier.testTag("task_detail_delete_confirm_btn"),
         ) {
           Text(stringResource(R.string.action_delete))
         }
       },
       dismissButton = {
-        TextButton(
+        YawmiMetallicOutlinedButton(
           onClick = { showDeleteDialog = false },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("task_detail_delete_cancel_btn"),
+          modifier = Modifier.testTag("task_detail_delete_cancel_btn"),
         ) {
           Text(stringResource(R.string.action_cancel))
         }
@@ -284,10 +313,10 @@ fun TaskDetailScreen(
             localClock = localClock,
           )
       )
-    DatePickerDialog(
+    YawmiMetallicDatePickerDialog(
       onDismissRequest = { showPostponeDatePicker = false },
       confirmButton = {
-        TextButton(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             datePickerState.selectedDateMillis?.let { millis ->
               val pickedDate = DatePickerLocalDateMapper.pickerMillisToLocalDate(millis)
@@ -301,18 +330,21 @@ fun TaskDetailScreen(
         }
       },
       dismissButton = {
-        TextButton(onClick = { showPostponeDatePicker = false }) {
+        YawmiMetallicOutlinedButton(onClick = { showPostponeDatePicker = false }) {
           Text(stringResource(R.string.action_cancel))
         }
       },
     ) {
-      DatePicker(state = datePickerState)
+      DatePicker(
+        state = datePickerState,
+        colors = yawmiMetallicDatePickerColors(),
+      )
     }
   }
 
   Scaffold(
-    modifier = modifier.fillMaxSize().testTag("screen_task_detail"),
-    containerColor = MaterialTheme.colorScheme.background,
+    modifier = modifier.fillMaxSize().yawmiScreenBackground().testTag("screen_task_detail"),
+    containerColor = Color.Transparent,
     snackbarHost = {
       if (onShowSnackbar == null) {
         SnackbarHost(hostState = localSnackbarHostState)
@@ -366,7 +398,7 @@ fun TaskDetailScreen(
         },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             titleContentColor = MaterialTheme.colorScheme.onBackground,
           ),
       )
@@ -581,6 +613,41 @@ fun TaskDetailScreen(
               task = task,
               todayDate = state.todayDate,
               isOverdue = state.isOverdue,
+            )
+
+            // 2b. Reminders Management Card
+            if (state.isReminderManagementEnabled) {
+              TaskDetailRemindersCard(
+                task = task,
+                reminders = state.reminders,
+                isMutating = state.isMutating,
+                onAddRelativeReminder = viewModel::addRelativeReminder,
+                onAddExplicitReminder = { triggerTime ->
+                  viewModel.addExplicitReminder(triggerTime = triggerTime)
+                },
+                onSetReminderEnabled = viewModel::setReminderEnabled,
+                onUpdateReminderOffset = viewModel::updateReminderOffset,
+                onUpdateExplicitReminderTime = { reminderId, triggerTime, triggerDate ->
+                  viewModel.updateExplicitReminderTime(
+                    reminderId = reminderId,
+                    triggerTime = triggerTime,
+                    triggerDate = triggerDate,
+                  )
+                },
+                onSnoozeReminder = viewModel::snoozeReminder,
+                onDeleteReminder = viewModel::deleteReminder,
+              )
+            }
+
+            // 2c. Recurrence Management Card
+            TaskDetailRecurrenceCard(
+              task = task,
+              recurrence = state.recurrence,
+              showReopenWarning = state.showReopenRecurrenceWarning,
+              isMutating = state.isMutating,
+              localClock = localClock,
+              onSaveRecurrence = viewModel::saveRecurrence,
+              onRemoveRecurrence = viewModel::removeRecurrence,
             )
 
             // 3. Description & Notes Card

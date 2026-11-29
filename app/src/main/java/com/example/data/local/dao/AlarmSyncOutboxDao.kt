@@ -306,4 +306,40 @@ interface AlarmSyncOutboxDao {
     notificationId: Int,
     currentSeq: Long,
   ): Boolean
+
+  @Query(
+    """
+    SELECT EXISTS(
+      SELECT 1 FROM alarm_sync_outbox
+      WHERE ownerType = 'TASK'
+        AND systemTarget = 'ALARM_MANAGER'
+        AND action = 'SCHEDULE_ALARM'
+        AND pendingIntentIdentityKey = :pendingIntentIdentityKey
+        AND targetScheduleRevision = :targetScheduleRevision
+        AND status = 'PENDING'
+    )
+    """
+  )
+  suspend fun hasPendingScheduleAlarmForRevision(
+    pendingIntentIdentityKey: String,
+    targetScheduleRevision: Long,
+  ): Boolean
+
+  @Query(
+    """
+    SELECT EXISTS(
+      SELECT 1 FROM alarm_sync_outbox
+      WHERE ownerType = 'TASK'
+        AND systemTarget = 'ALARM_MANAGER'
+        AND action = 'SCHEDULE_ALARM'
+        AND pendingIntentIdentityKey = :pendingIntentIdentityKey
+        AND targetScheduleRevision = :targetScheduleRevision
+        AND status IN ('PENDING', 'CLAIMED')
+    )
+    """
+  )
+  suspend fun hasActiveScheduleAlarmForRevision(
+    pendingIntentIdentityKey: String,
+    targetScheduleRevision: Long,
+  ): Boolean
 }

@@ -188,6 +188,7 @@ class YawmiWorkerFactory(
   private val dispatcherProvider: () -> AlarmOutboxDispatcher,
   private val drainTriggerProvider: () -> OutboxDrainTrigger,
   private val hasActiveQueueProvider: suspend () -> Boolean,
+  private val reconcilerProvider: (() -> ReminderReconciler)? = null,
 ) : WorkerFactory() {
   override fun createWorker(
     appContext: Context,
@@ -209,12 +210,20 @@ class YawmiWorkerFactory(
           params = workerParameters,
           outboxDrainTrigger = drainTriggerProvider(),
         )
+      SystemReconciliationWorker::class.java.name ->
+        reconcilerProvider?.let { provider ->
+          SystemReconciliationWorker(
+            appContext = appContext,
+            params = workerParameters,
+            reminderReconciler = provider(),
+          )
+        }
       else -> null
     }
   }
 }
 
-private suspend fun <T> ListenableFuture<T>.awaitNonBlocking(): T =
+internal suspend fun <T> ListenableFuture<T>.awaitNonBlocking(): T =
   suspendCancellableCoroutine { cont ->
     addListener(
       {

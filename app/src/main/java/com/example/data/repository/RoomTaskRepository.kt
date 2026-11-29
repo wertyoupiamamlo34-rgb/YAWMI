@@ -248,6 +248,7 @@ class RoomTaskRepository(
         TaskReminderRules.resolveNextOccurrenceReminderTrigger(
           nextTask = nextTask,
           previousReminder = previousReminder,
+          previousTaskStartTime = completedTask.startTime,
         ) ?: continue
       val requestCode = outboxCoordinator.allocateNextRequestCodeLocked()
       val nextReminder =

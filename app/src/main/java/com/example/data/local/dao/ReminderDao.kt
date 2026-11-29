@@ -20,6 +20,9 @@ interface ReminderDao {
   @Query("SELECT * FROM task_reminders WHERE isEnabled = 1")
   fun observeAllEnabledTaskReminders(): Flow<List<TaskReminderEntity>>
 
+  @Query("SELECT * FROM task_reminders WHERE isEnabled = 1 ORDER BY triggerDate ASC, triggerTime ASC")
+  suspend fun getAllEnabledTaskReminders(): List<TaskReminderEntity>
+
   @Query("SELECT * FROM task_reminders WHERE id = :id")
   suspend fun getTaskReminderById(id: String): TaskReminderEntity?
 

@@ -1,15 +1,20 @@
 package com.example.feature.calendar
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,33 +25,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,9 +57,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected as semanticSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +83,7 @@ import com.example.core.time.LocalClock
 import com.example.core.time.ObserveTodayTimeAndLifecycle
 import com.example.core.time.formatLocalizedHeader
 import com.example.data.local.entity.TaskEntity
+import com.example.data.local.entity.TaskStatus
 import com.example.domain.category.CategoryUseCases
 import com.example.domain.repository.TaskRepository
 import com.example.domain.task.CalendarDaySummary
@@ -87,7 +96,26 @@ import com.example.feature.tasks.components.CategoryManagerSheet
 import com.example.feature.tasks.components.TaskEditorSheet
 import com.example.feature.tasks.components.TaskListItemCard
 import com.example.feature.tasks.components.toLocalizedMessage
+import com.example.feature.tasks.components.yawmi24kGoldFoilSurface
+import com.example.ui.components.YawmiMetallicAlertDialog
+import com.example.ui.components.YawmiMetallicButton
+import com.example.ui.components.YawmiMetallicDatePickerDialog
+import com.example.ui.components.YawmiMetallicDialogConfirmButton
+import com.example.ui.components.YawmiMetallicFab
+import com.example.ui.components.YawmiMetallicIconBadge
+import com.example.ui.components.YawmiMetallicOutlinedButton
+import com.example.ui.components.YawmiOpaqueCardTier
+import com.example.ui.components.yawmiMetallicDatePickerColors
+import com.example.ui.components.yawmiOpaqueMetallicCardSurface
+import com.example.ui.components.yawmiScreenBackground
+import com.example.ui.theme.GOLD_ANTIQUE
+import com.example.ui.theme.GOLD_BASE
+import com.example.ui.theme.GOLD_BRIGHT
+import com.example.ui.theme.GOLD_CHAMPAGNE
+import com.example.ui.theme.GOLD_INK
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LIGHT_GOLD_TEXT
+import com.example.ui.theme.LocalYawmiMetallicPalette
 import com.example.ui.theme.LocalYawmiSemanticColors
 import java.time.DayOfWeek
 import java.time.YearMonth
@@ -137,7 +165,6 @@ fun CalendarScreen(
 
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
-  val semantic = LocalYawmiSemanticColors.current
 
   LaunchedEffect(viewModel) {
     viewModel.events.collect { event ->
@@ -187,32 +214,34 @@ fun CalendarScreen(
   }
 
   taskPendingDelete?.let { target ->
-    AlertDialog(
+    YawmiMetallicAlertDialog(
       onDismissRequest = { taskPendingDelete = null },
+      icon = {
+        Icon(
+          imageVector = Icons.Outlined.DeleteOutline,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(18.dp),
+        )
+      },
       title = { Text(stringResource(R.string.task_delete_dialog_title)) },
       text = { Text(stringResource(R.string.task_delete_dialog_message, target.title)) },
       confirmButton = {
-        Button(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             viewModel.deleteTask(target.id)
             taskPendingDelete = null
           },
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.error,
-              contentColor = MaterialTheme.colorScheme.onError,
-            ),
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("calendar_delete_confirm_btn"),
+          isDestructive = true,
+          modifier = Modifier.testTag("calendar_delete_confirm_btn"),
         ) {
           Text(stringResource(R.string.action_delete))
         }
       },
       dismissButton = {
-        TextButton(
+        YawmiMetallicOutlinedButton(
           onClick = { taskPendingDelete = null },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("calendar_delete_cancel_btn"),
+          modifier = Modifier.testTag("calendar_delete_cancel_btn"),
         ) {
           Text(stringResource(R.string.action_cancel))
         }
@@ -229,10 +258,10 @@ fun CalendarScreen(
             localClock = localClock,
           )
       )
-    DatePickerDialog(
+    YawmiMetallicDatePickerDialog(
       onDismissRequest = { taskPendingPostponeDate = null },
       confirmButton = {
-        TextButton(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             datePickerState.selectedDateMillis?.let { millis ->
               val pickedDate = DatePickerLocalDateMapper.pickerMillisToLocalDate(millis)
@@ -246,16 +275,21 @@ fun CalendarScreen(
         }
       },
       dismissButton = {
-        TextButton(onClick = { taskPendingPostponeDate = null }) {
+        YawmiMetallicOutlinedButton(onClick = { taskPendingPostponeDate = null }) {
           Text(stringResource(R.string.action_cancel))
         }
       },
     ) {
-      DatePicker(state = datePickerState)
+      DatePicker(
+        state = datePickerState,
+        colors = yawmiMetallicDatePickerColors(),
+      )
     }
   }
 
-  BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("screen_calendar")) {
+  BoxWithConstraints(
+    modifier = modifier.fillMaxSize().yawmiScreenBackground().testTag("screen_calendar")
+  ) {
     val isExpanded = maxWidth >= 840.dp
 
     if (isExpanded) {
@@ -398,13 +432,12 @@ fun CalendarScreen(
       }
     }
 
-    FloatingActionButton(
+    YawmiMetallicFab(
       onClick = {
         editingTask = null
         showEditor = true
       },
-      containerColor = MaterialTheme.colorScheme.primary,
-      contentColor = MaterialTheme.colorScheme.onPrimary,
+      contentDescription = stringResource(R.string.fab_quick_add_desc),
       modifier =
         Modifier.align(Alignment.BottomEnd)
           .padding(20.dp)
@@ -412,7 +445,7 @@ fun CalendarScreen(
     ) {
       Icon(
         imageVector = Icons.Rounded.Add,
-        contentDescription = stringResource(R.string.fab_quick_add_desc),
+        contentDescription = null,
       )
     }
   }
@@ -428,6 +461,14 @@ private fun CalendarTopControls(
   onJumpToToday: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+  val navButtonBg = if (palette.isDark) Color(0xFF1D170E) else Color(0xFFFAF3E2)
+  val navButtonBorder =
+    if (palette.isDark) Color(0xFF6B5322) else GOLD_ANTIQUE.copy(alpha = 0.36f)
+  val switchTrayShape = RoundedCornerShape(14.dp)
+
   val monthTitle =
     remember(projection.focusedMonth, locale) {
       projection.focusedMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
@@ -436,7 +477,7 @@ private fun CalendarTopControls(
     projection.selectedDate != projection.todayDate ||
       projection.focusedMonth != YearMonth.from(projection.todayDate)
 
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -445,8 +486,10 @@ private fun CalendarTopControls(
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = monthTitle,
-          style = MaterialTheme.typography.headlineSmall,
+          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.onBackground,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
           modifier = Modifier.testTag("calendar_period_title"),
         )
         Text(
@@ -457,14 +500,26 @@ private fun CalendarTopControls(
             ),
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
-      Row(verticalAlignment = Alignment.CenterVertically) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
         if (isNotOnToday) {
           TextButton(
             onClick = onJumpToToday,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_today_btn"),
+            colors = ButtonDefaults.textButtonColors(contentColor = goldAccent),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .background(navButtonBg)
+                .border(1.dp, navButtonBorder, RoundedCornerShape(10.dp))
+                .testTag("calendar_today_btn"),
           ) {
             Icon(
               imageVector = Icons.Outlined.Today,
@@ -472,45 +527,125 @@ private fun CalendarTopControls(
               modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.size(4.dp))
-            Text(stringResource(R.string.calendar_action_today))
+            Text(
+              text = stringResource(R.string.calendar_action_today),
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
           }
         }
         IconButton(
           onClick = onPrevious,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_prev_btn"),
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .size(40.dp)
+              .clip(CircleShape)
+              .background(navButtonBg)
+              .border(1.dp, navButtonBorder, CircleShape)
+              .testTag("calendar_prev_btn"),
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
             contentDescription = stringResource(R.string.calendar_prev_period_desc),
+            tint = goldAccent,
           )
         }
         IconButton(
           onClick = onNext,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_next_btn"),
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .size(40.dp)
+              .clip(CircleShape)
+              .background(navButtonBg)
+              .border(1.dp, navButtonBorder, CircleShape)
+              .testTag("calendar_next_btn"),
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = stringResource(R.string.calendar_next_period_desc),
+            tint = goldAccent,
           )
         }
       }
     }
 
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    // Metallic Gold Segmented Switch Bar
+    Surface(
+      modifier =
+        Modifier.fillMaxWidth()
+          .clip(switchTrayShape)
+          .yawmiOpaqueMetallicCardSurface(
+            cornerRadius = 14.dp,
+            isDark = palette.isDark,
+            layoutDirection = layoutDirection,
+            tier = YawmiOpaqueCardTier.STANDARD,
+            showWave = false,
+            showGlint = true,
+            showSecondaryGlint = false,
+          ),
+      color = Color.Transparent,
+      border = null,
+      shape = switchTrayShape,
+    ) {
       val modes =
         listOf(
           Triple(CalendarViewMode.DAY, R.string.calendar_mode_day, "calendar_mode_day"),
           Triple(CalendarViewMode.WEEK, R.string.calendar_mode_week, "calendar_mode_week"),
           Triple(CalendarViewMode.MONTH, R.string.calendar_mode_month, "calendar_mode_month"),
         )
-      modes.forEachIndexed { index, (mode, labelRes, tag) ->
-        SegmentedButton(
-          selected = projection.mode == mode,
-          onClick = { onSelectMode(mode) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-          modifier = Modifier.minimumInteractiveComponentSize().testTag(tag),
-        ) {
-          Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        modes.forEach { (mode, labelRes, tag) ->
+          val isSelected = projection.mode == mode
+          val tabInteraction = remember(mode) { MutableInteractionSource() }
+          val isPressed by tabInteraction.collectIsPressedAsState()
+          val tabShape = RoundedCornerShape(10.dp)
+          val contentColor = if (isSelected) GOLD_INK else MaterialTheme.colorScheme.onSurfaceVariant
+
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+              Modifier.weight(1f)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .minimumInteractiveComponentSize()
+                .clip(tabShape)
+                .then(
+                  if (isSelected) {
+                    Modifier.yawmi24kGoldFoilSurface(
+                      cornerRadius = 10.dp,
+                      isDark = palette.isDark,
+                      layoutDirection = layoutDirection,
+                      isPressed = isPressed,
+                      compactTextFriendly = true,
+                      showSecondaryGlint = false,
+                    )
+                  } else {
+                    Modifier
+                  }
+                )
+                .semantics { semanticSelected = isSelected }
+                .clickable(
+                  indication = ripple(color = contentColor),
+                  interactionSource = tabInteraction,
+                  role = Role.Tab,
+                  onClick = { onSelectMode(mode) },
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .testTag(tag),
+          ) {
+            Text(
+              text = stringResource(labelRes),
+              style =
+                MaterialTheme.typography.labelLarge.copy(
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                ),
+              color = contentColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+            )
+          }
         }
       }
     }
@@ -555,36 +690,60 @@ private fun CalendarMonthGridCard(
   onSelectDate: (java.time.LocalDate) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val semantic = LocalYawmiSemanticColors.current
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val cardShape = RoundedCornerShape(20.dp)
+  val weekdayHeaderColor =
+    if (palette.isDark) GOLD_CHAMPAGNE.copy(alpha = 0.86f) else LIGHT_GOLD_TEXT
+  val dividerColor =
+    if (palette.isDark) GOLD_BASE.copy(alpha = 0.22f) else GOLD_ANTIQUE.copy(alpha = 0.20f)
   val weeks = remember(projection.monthDays) { projection.monthDays.chunked(7) }
 
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, semantic.borderSubtle),
-    shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth().testTag("calendar_month_grid"),
+  Surface(
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = null,
+    shape = cardShape,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .shadow(elevation = if (palette.isDark) 6.dp else 4.dp, shape = cardShape, clip = false)
+        .clip(cardShape)
+        .yawmiOpaqueMetallicCardSurface(
+          cornerRadius = 20.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          tier = YawmiOpaqueCardTier.PROMINENT,
+          showWave = false,
+          showGlint = true,
+          showSecondaryGlint = true,
+        )
+        .testTag("calendar_month_grid"),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Row(modifier = Modifier.fillMaxWidth()) {
         projection.weekdayHeaders.forEach { dayOfWeek ->
           Text(
             text = dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = weekdayHeaderColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            modifier = Modifier.weight(1f).padding(bottom = 6.dp),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(bottom = 4.dp),
           )
         }
       }
 
+      HorizontalDivider(color = dividerColor, modifier = Modifier.padding(bottom = 2.dp))
+
       weeks.forEach { week ->
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
           week.forEach { day ->
             CalendarDayCell(
@@ -607,29 +766,72 @@ private fun CalendarWeekStripCard(
   onSelectDate: (java.time.LocalDate) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val semantic = LocalYawmiSemanticColors.current
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val cardShape = RoundedCornerShape(20.dp)
+  val todayBg = if (palette.isDark) Color(0xFF282011) else Color(0xFFF3E4BA)
+  val todayBorder = if (palette.isDark) GOLD_BASE else LIGHT_GOLD_TEXT
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
 
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, semantic.borderSubtle),
-    shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth().testTag("calendar_week_strip"),
+  Surface(
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = null,
+    shape = cardShape,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .shadow(elevation = if (palette.isDark) 6.dp else 4.dp, shape = cardShape, clip = false)
+        .clip(cardShape)
+        .yawmiOpaqueMetallicCardSurface(
+          cornerRadius = 20.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          tier = YawmiOpaqueCardTier.PROMINENT,
+          showWave = false,
+          showGlint = true,
+          showSecondaryGlint = true,
+        )
+        .testTag("calendar_week_strip"),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       projection.weekDays.forEach { day ->
+        val tileShape = RoundedCornerShape(12.dp)
+        val weekdayColor =
+          when {
+            day.isSelected -> GOLD_INK
+            day.isToday -> goldAccent
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+          }
+        val dayNumColor =
+          when {
+            day.isSelected -> GOLD_INK
+            day.isToday -> goldAccent
+            else -> MaterialTheme.colorScheme.onSurface
+          }
+
         Column(
           modifier =
             Modifier.weight(1f)
               .minimumInteractiveComponentSize()
-              .clip(MaterialTheme.shapes.medium)
-              .background(
+              .clip(tileShape)
+              .then(
                 when {
-                  day.isSelected -> MaterialTheme.colorScheme.primaryContainer
-                  day.isToday -> MaterialTheme.colorScheme.surfaceContainerHigh
-                  else -> MaterialTheme.colorScheme.surface
+                  day.isSelected ->
+                    Modifier.yawmi24kGoldFoilSurface(
+                      cornerRadius = 12.dp,
+                      isDark = palette.isDark,
+                      layoutDirection = layoutDirection,
+                      compactTextFriendly = true,
+                      showSecondaryGlint = false,
+                    )
+                  day.isToday ->
+                    Modifier.background(todayBg, tileShape)
+                      .border(width = 1.25.dp, color = todayBorder, shape = tileShape)
+                  else -> Modifier
                 }
               )
               .clickable { onSelectDate(day.date) }
@@ -640,11 +842,13 @@ private fun CalendarWeekStripCard(
         ) {
           Text(
             text = day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-            style = MaterialTheme.typography.labelSmall,
-            color =
-              if (day.isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-              else MaterialTheme.colorScheme.onSurfaceVariant,
+            style =
+              MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (day.isSelected || day.isToday) FontWeight.Bold else FontWeight.Medium
+              ),
+            color = weekdayColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
           Text(
             text = day.date.dayOfMonth.toString(),
@@ -653,27 +857,31 @@ private fun CalendarWeekStripCard(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = if (day.isToday || day.isSelected) FontWeight.Bold else FontWeight.Medium,
               ),
-            color =
-              when {
-                day.isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-                day.isToday -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.onSurface
-              },
+            color = dayNumColor,
           )
-          DayIndicatorDots(day = day)
+          DayIndicatorDots(day = day, onSelectedGold = day.isSelected)
         }
       }
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarDayBannerCard(
   projection: CalendarProjection,
   locale: Locale,
   modifier: Modifier = Modifier,
 ) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
   val semantic = LocalYawmiSemanticColors.current
+  val cardShape = RoundedCornerShape(20.dp)
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+  val activePillContainer = if (palette.isDark) Color(0xFF282011) else Color(0xFFF6E7BE)
+  val dividerColor =
+    if (palette.isDark) GOLD_BASE.copy(alpha = 0.24f) else GOLD_ANTIQUE.copy(alpha = 0.22f)
+
   val selectedSummary =
     projection.weekDays.firstOrNull { it.date == projection.selectedDate }
       ?: CalendarDaySummary(
@@ -682,8 +890,8 @@ private fun CalendarDayBannerCard(
         isToday = projection.selectedDate == projection.todayDate,
         isSelected = true,
         totalCount = projection.selectedDayTasks.size,
-        activeCount = 0,
-        completedCount = 0,
+        activeCount = projection.selectedDayTasks.count { it.task.status != TaskStatus.COMPLETED },
+        completedCount = projection.selectedDayTasks.count { it.task.status == TaskStatus.COMPLETED },
         overdueCount = projection.selectedDayTasks.count { it.isOverdue },
       )
   val weekdayName =
@@ -691,41 +899,76 @@ private fun CalendarDayBannerCard(
       projection.selectedDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
     }
 
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, semantic.borderSubtle),
-    shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth().testTag("calendar_day_summary"),
+  Surface(
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = null,
+    shape = cardShape,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .shadow(elevation = if (palette.isDark) 6.dp else 4.dp, shape = cardShape, clip = false)
+        .clip(cardShape)
+        .yawmiOpaqueMetallicCardSurface(
+          cornerRadius = 20.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          tier = YawmiOpaqueCardTier.PROMINENT,
+          showWave = true,
+          showGlint = true,
+          showSecondaryGlint = true,
+        )
+        .testTag("calendar_day_summary"),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = weekdayName,
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = projection.selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
-          style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-          color = MaterialTheme.colorScheme.primary,
-        )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        YawmiMetallicIconBadge(highlighted = true, size = 38.dp) {
+          Icon(
+            imageVector = Icons.Outlined.Today,
+            contentDescription = null,
+            tint = goldAccent,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = weekdayName,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = projection.selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+            color = goldAccent,
+          )
+        }
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      HorizontalDivider(color = dividerColor)
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         SummaryStatPill(
           text = stringResource(R.string.calendar_day_summary_active, selectedSummary.activeCount),
-          contentColor = MaterialTheme.colorScheme.primary,
-          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = goldAccent,
+          containerColor = activePillContainer,
+          borderColor = goldAccent.copy(alpha = 0.35f),
         )
         SummaryStatPill(
           text =
             stringResource(R.string.calendar_day_summary_completed, selectedSummary.completedCount),
           contentColor = semantic.success,
           containerColor = semantic.success.copy(alpha = 0.14f),
+          borderColor = semantic.success.copy(alpha = 0.32f),
         )
         if (selectedSummary.overdueCount > 0) {
           SummaryStatPill(
@@ -733,6 +976,7 @@ private fun CalendarDayBannerCard(
               stringResource(R.string.calendar_day_summary_overdue, selectedSummary.overdueCount),
             contentColor = semantic.overdue,
             containerColor = semantic.overdue.copy(alpha = 0.14f),
+            borderColor = semantic.overdue.copy(alpha = 0.35f),
           )
         }
       }
@@ -747,35 +991,43 @@ private fun CalendarDayCell(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val semantic = LocalYawmiSemanticColors.current
-  val containerColor =
-    when {
-      day.isSelected -> MaterialTheme.colorScheme.primaryContainer
-      day.isToday -> MaterialTheme.colorScheme.surfaceContainerHigh
-      else -> MaterialTheme.colorScheme.surface
-    }
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val cellShape = RoundedCornerShape(12.dp)
+  val todayBg = if (palette.isDark) Color(0xFF282011) else Color(0xFFF3E4BA)
+  val todayBorder = if (palette.isDark) GOLD_BASE else LIGHT_GOLD_TEXT
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+
   val textColor =
     when {
-      day.isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-      day.isToday -> MaterialTheme.colorScheme.primary
+      day.isSelected -> GOLD_INK
+      day.isToday -> goldAccent
       else -> MaterialTheme.colorScheme.onSurface
     }
   val selectedDesc = if (day.isSelected) "selected" else ""
 
-  Surface(
-    color = containerColor,
-    shape = MaterialTheme.shapes.medium,
-    border =
-      when {
-        day.isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        day.isToday -> BorderStroke(1.dp, semantic.borderSubtle)
-        else -> null
-      },
+  Box(
     modifier =
       modifier
         .minimumInteractiveComponentSize()
-        .height(52.dp)
-        .clip(MaterialTheme.shapes.medium)
+        .height(48.dp)
+        .clip(cellShape)
+        .then(
+          when {
+            day.isSelected ->
+              Modifier.yawmi24kGoldFoilSurface(
+                cornerRadius = 12.dp,
+                isDark = palette.isDark,
+                layoutDirection = layoutDirection,
+                compactTextFriendly = true,
+                showSecondaryGlint = false,
+              )
+            day.isToday ->
+              Modifier.background(todayBg, cellShape)
+                .border(width = 1.25.dp, color = todayBorder, shape = cellShape)
+            else -> Modifier
+          }
+        )
         .clickable(onClick = onClick)
         .alpha(if (day.isCurrentMonth) 1f else 0.42f)
         .semantics { stateDescription = selectedDesc }
@@ -795,30 +1047,40 @@ private fun CalendarDayCell(
           ),
         color = textColor,
       )
-      DayIndicatorDots(day = day)
+      DayIndicatorDots(day = day, onSelectedGold = day.isSelected)
     }
   }
 }
 
 @Composable
-private fun DayIndicatorDots(day: CalendarDaySummary) {
+private fun DayIndicatorDots(
+  day: CalendarDaySummary,
+  onSelectedGold: Boolean = false,
+) {
+  val palette = LocalYawmiMetallicPalette.current
   val semantic = LocalYawmiSemanticColors.current
+  val overdueDotColor = if (onSelectedGold) Color(0xFF8C1D18) else semantic.overdue
+  val activeDotColor =
+    when {
+      onSelectedGold -> GOLD_INK
+      palette.isDark -> GOLD_CHAMPAGNE
+      else -> LIGHT_GOLD_TEXT
+    }
+  val completedDotColor = if (onSelectedGold) Color(0xFF0F5A36) else semantic.success
+
   Row(
     modifier = Modifier.height(8.dp),
     horizontalArrangement = Arrangement.spacedBy(3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (day.overdueCount > 0) {
-      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(semantic.overdue))
+      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(overdueDotColor))
     }
     if (day.activeCount > day.overdueCount) {
-      Box(
-        modifier =
-          Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-      )
+      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(activeDotColor))
     }
     if (day.completedCount > 0) {
-      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(semantic.success))
+      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(completedDotColor))
     }
   }
 }
@@ -826,15 +1088,22 @@ private fun DayIndicatorDots(day: CalendarDaySummary) {
 @Composable
 private fun SummaryStatPill(
   text: String,
-  contentColor: androidx.compose.ui.graphics.Color,
-  containerColor: androidx.compose.ui.graphics.Color,
+  contentColor: Color,
+  containerColor: Color,
+  borderColor: Color,
 ) {
-  Surface(color = containerColor, shape = MaterialTheme.shapes.small) {
+  val shape = RoundedCornerShape(10.dp)
+  Box(
+    modifier =
+      Modifier.clip(shape)
+        .background(containerColor, shape)
+        .border(width = 0.85.dp, color = borderColor, shape = shape)
+  ) {
     Text(
       text = text,
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
       color = contentColor,
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
     )
   }
 }
@@ -846,6 +1115,11 @@ private fun CalendarAgendaHeader(
   onAddForSelectedDate: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+  val countShape = RoundedCornerShape(10.dp)
+
   Row(
     modifier = modifier.fillMaxWidth().testTag("calendar_agenda_header"),
     verticalAlignment = Alignment.CenterVertically,
@@ -853,19 +1127,21 @@ private fun CalendarAgendaHeader(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier.weight(1f),
     ) {
-      Icon(
-        imageVector = Icons.Outlined.CalendarMonth,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(20.dp),
-      )
+      YawmiMetallicIconBadge(highlighted = true, size = 34.dp) {
+        Icon(
+          imageVector = Icons.Outlined.CalendarMonth,
+          contentDescription = null,
+          tint = goldAccent,
+          modifier = Modifier.size(18.dp),
+        )
+      }
       Column {
         Text(
           text = stringResource(R.string.calendar_agenda_title),
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
@@ -881,24 +1157,44 @@ private fun CalendarAgendaHeader(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.small,
+      Box(
+        modifier =
+          Modifier.clip(countShape)
+            .yawmi24kGoldFoilSurface(
+              cornerRadius = 10.dp,
+              isDark = palette.isDark,
+              layoutDirection = layoutDirection,
+              compactTextFriendly = true,
+              showSecondaryGlint = false,
+            )
       ) {
         Text(
           text = projection.selectedDayTasks.size.toString(),
-          style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-          color = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).testTag("calendar_agenda_count"),
+          style =
+            MaterialTheme.typography.labelMedium.copy(
+              fontFamily = JetBrainsMonoFontFamily,
+              fontWeight = FontWeight.Bold,
+            ),
+          color = GOLD_INK,
+          modifier =
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("calendar_agenda_count"),
         )
       }
       TextButton(
         onClick = onAddForSelectedDate,
+        colors = ButtonDefaults.textButtonColors(contentColor = goldAccent),
         modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_agenda_add_btn"),
       ) {
-        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
         Spacer(modifier = Modifier.size(4.dp))
-        Text(stringResource(R.string.action_add))
+        Text(
+          text = stringResource(R.string.action_add),
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        )
       }
     }
   }
@@ -910,27 +1206,93 @@ private fun CalendarAgendaEmptyCard(
   onAddClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val semantic = LocalYawmiSemanticColors.current
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, semantic.borderSubtle),
-    shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth().testTag("calendar_agenda_empty"),
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val cardShape = RoundedCornerShape(20.dp)
+  val goldAccent = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+  val medallionBg = if (palette.isDark) Color(0xFF282011) else Color(0xFFF6E7BE)
+  val medallionBorder =
+    if (palette.isDark) GOLD_BASE.copy(alpha = 0.62f) else LIGHT_GOLD_TEXT.copy(alpha = 0.45f)
+
+  Surface(
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = null,
+    shape = cardShape,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .shadow(elevation = if (palette.isDark) 6.dp else 4.dp, shape = cardShape, clip = false)
+        .clip(cardShape)
+        .yawmiOpaqueMetallicCardSurface(
+          cornerRadius = 20.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          tier = YawmiOpaqueCardTier.PROMINENT,
+          showWave = true,
+          showGlint = true,
+          showSecondaryGlint = true,
+        )
+        .testTag("calendar_agenda_empty"),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(24.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Icon(
-        imageVector = Icons.Outlined.EventAvailable,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(36.dp),
-      )
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.size(66.dp).drawWithCache {
+            val glowColor =
+              if (palette.isDark) GOLD_BRIGHT.copy(alpha = 0.20f) else GOLD_BASE.copy(alpha = 0.14f)
+            val sparkleColor =
+              if (palette.isDark) GOLD_CHAMPAGNE.copy(alpha = 0.60f)
+              else GOLD_BASE.copy(alpha = 0.45f)
+            onDrawBehind {
+              drawCircle(
+                brush =
+                  Brush.radialGradient(
+                    colors = listOf(glowColor, Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.52f,
+                  ),
+                radius = size.minDimension * 0.52f,
+                center = center,
+              )
+              drawCircle(
+                color = sparkleColor,
+                radius = 1.8.dp.toPx(),
+                center = Offset(size.width * 0.16f, size.height * 0.26f),
+              )
+              drawCircle(
+                color = sparkleColor.copy(alpha = 0.35f),
+                radius = 1.4.dp.toPx(),
+                center = Offset(size.width * 0.84f, size.height * 0.72f),
+              )
+            }
+          },
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(50.dp)
+              .clip(CircleShape)
+              .background(medallionBg)
+              .border(width = 1.1.dp, color = medallionBorder, shape = CircleShape),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.EventAvailable,
+            contentDescription = null,
+            tint = goldAccent,
+            modifier = Modifier.size(26.dp),
+          )
+        }
+      }
+
       Text(
         text = stringResource(R.string.calendar_agenda_empty_title),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center,
       )
@@ -940,13 +1302,16 @@ private fun CalendarAgendaEmptyCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
       )
-      Button(
+      YawmiMetallicButton(
         onClick = onAddClick,
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("calendar_empty_add_btn"),
+        modifier = Modifier.testTag("calendar_empty_add_btn"),
       ) {
         Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
         Spacer(modifier = Modifier.size(6.dp))
-        Text(stringResource(R.string.action_add))
+        Text(
+          text = stringResource(R.string.action_add),
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        )
       }
     }
   }
@@ -978,6 +1343,7 @@ private fun CalendarAgendaTaskCard(
     onEditClick = onEditClick,
     onTaskClick = { t -> onOpenTaskDetail(t.id) },
     onDeleteClick = onDeleteClick,
+    useMetallicBorder = true,
     modifier = modifier,
   )
 }

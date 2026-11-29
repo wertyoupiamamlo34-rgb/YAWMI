@@ -164,6 +164,7 @@ class AlarmOutboxDispatcher(
           is ClaimStepResult.Claimed -> {
             val claimedEntry = claimStep.entry
             if (claimedEntry.ownerType != ReminderOwnerType.TASK) {
+              leaseManager.releaseLease(currentToken)
               releasedNormally = true
               return DrainOutcome.RetryableError(
                 reason = "Non-TASK outbox command is out of scope for Unit 4A.2A: ${claimedEntry.ownerType}",
@@ -198,7 +199,9 @@ class AlarmOutboxDispatcher(
                 hooks.onBeforeExternalExecute(claimedEntry)
                 when (val systemResult = executeExternal(claimedEntry, execPlan)) {
                   is ExternalExecutionResult.RetryableFailure -> {
-                    handleRetryableFailure(claimedEntry, currentToken, systemResult.reason)
+                    if (handleRetryableFailure(claimedEntry, currentToken, systemResult.reason)) {
+                      failedPermanentCount++
+                    }
                     processedCount++
                   }
 
@@ -406,6 +409,11 @@ class AlarmOutboxDispatcher(
     entry: AlarmSyncOutboxEntity,
     plan: ExecutionPlan.Execute,
   ): ExternalExecutionResult {
+    if (entry.ownerType != ReminderOwnerType.TASK) {
+      return ExternalExecutionResult.RetryableFailure(
+        "Non-TASK outbox command is out of scope for Unit 4A.2A: ${entry.ownerType}"
+      )
+    }
     return when (plan) {
       is ExecutionPlan.Execute.ScheduleAlarm -> {
         when (val outcome = alarmScheduler.scheduleAlarm(entry, plan.triggerEpochMs)) {
@@ -568,7 +576,7 @@ class AlarmOutboxDispatcher(
     if (reason != ConflictReason.LEASE_OR_CLAIM_LOST) {
       markSuperseded(entry, token, "Compensated after CAS conflict: $reason")
     }
-    if (entry.action == OutboxAction.SCHEDULE_ALARM) {
+    if (entry.ownerType == ReminderOwnerType.TASK && entry.action == OutboxAction.SCHEDULE_ALARM) {
       val currentReminder = loadReminderSnapshot(entry.ownerType, entry.reminderId)
       val newerExists = hasNewerCommandForTarget(entry)
       if (currentReminder == null || !currentReminder.isEnabled || !newerExists) {
@@ -583,11 +591,11 @@ class AlarmOutboxDispatcher(
     entry: AlarmSyncOutboxEntity,
     token: LeaseToken,
     reason: String,
-  ) {
+  ): Boolean {
     val activeToken = leaseManager.renewIfNeeded(token) ?: token
     val now = localClock.currentEpochMs()
     val nextAttempt = entry.attemptCount + 1
-    database.withTransaction {
+    return database.withTransaction {
       if (nextAttempt >= MAX_RETRY_ATTEMPTS) {
         val marked =
           outboxDao.markClaimedFailedPermanentFenced(
@@ -607,6 +615,7 @@ class AlarmOutboxDispatcher(
             updatedAtEpochMs = now,
           )
         }
+        marked == 1
       } else {
         outboxDao.returnClaimedToPendingForRetryFenced(
           id = entry.id,
@@ -616,6 +625,7 @@ class AlarmOutboxDispatcher(
           nowEpochMs = now,
           failureReason = reason,
         )
+        false
       }
     }
   }

@@ -1,59 +1,66 @@
 package com.example.feature.tasks
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,14 +69,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected as semanticSelected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.core.time.DatePickerLocalDateMapper
 import com.example.core.time.LocalClock
+import com.example.core.time.ObserveTodayTimeAndLifecycle
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.TaskEntity
 import com.example.domain.category.CategoryUseCases
@@ -77,6 +104,7 @@ import com.example.domain.repository.TaskRepository
 import com.example.domain.task.TaskCategoryFilter
 import com.example.domain.task.TaskPriorityFilter
 import com.example.domain.task.TaskQueryFilter
+import com.example.domain.task.TaskReminderUseCases
 import com.example.domain.task.TaskScheduleFilter
 import com.example.domain.task.TaskSortOption
 import com.example.domain.task.TaskStatusFilter
@@ -85,10 +113,26 @@ import com.example.feature.tasks.components.CategoryManagerSheet
 import com.example.feature.tasks.components.CategoryTokens
 import com.example.feature.tasks.components.TaskEditorSheet
 import com.example.feature.tasks.components.TaskListItemCard
+import com.example.feature.tasks.components.drawGoldPinpointGlint
 import com.example.feature.tasks.components.toLocalizedMessage
-import com.example.core.time.DatePickerLocalDateMapper
-import com.example.core.time.ObserveTodayTimeAndLifecycle
+import com.example.feature.tasks.components.yawmi24kGoldFoilSurface
+import com.example.feature.tasks.components.yawmiGoldBevelFrame
+import com.example.ui.components.YawmiMetallicAlertDialog
+import com.example.ui.components.YawmiMetallicDatePickerDialog
+import com.example.ui.components.YawmiMetallicDialogConfirmButton
+import com.example.ui.components.YawmiMetallicFab
+import com.example.ui.components.YawmiMetallicOutlinedButton
+import com.example.ui.components.yawmiMetallicDatePickerColors
+import com.example.ui.components.yawmiScreenBackground
+import com.example.ui.theme.GOLD_ANTIQUE
+import com.example.ui.theme.GOLD_BASE
+import com.example.ui.theme.GOLD_BRIGHT
+import com.example.ui.theme.GOLD_CHAMPAGNE
+import com.example.ui.theme.GOLD_DEEP
+import com.example.ui.theme.GOLD_INK
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LIGHT_GOLD_TEXT
+import com.example.ui.theme.LocalYawmiMetallicPalette
 import com.example.ui.theme.LocalYawmiSemanticColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,6 +145,7 @@ fun TasksScreen(
   onShowSnackbar: (String) -> Unit = {},
   modifier: Modifier = Modifier,
   onOpenTaskDetail: ((String) -> Unit)? = null,
+  taskReminderUseCases: TaskReminderUseCases? = null,
 ) {
   val viewModel: TasksViewModel =
     viewModel(
@@ -114,7 +159,8 @@ fun TasksScreen(
     )
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
-  val semantic = LocalYawmiSemanticColors.current
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
 
   ObserveTodayTimeAndLifecycle(
     onStarted = viewModel::onForegroundStarted,
@@ -160,6 +206,8 @@ fun TasksScreen(
         showEditor = false
         editingTask = null
       },
+      taskReminderUseCases = taskReminderUseCases,
+      onPartialSaveWarning = onShowSnackbar,
     )
   }
 
@@ -172,32 +220,36 @@ fun TasksScreen(
   }
 
   taskPendingDelete?.let { target ->
-    AlertDialog(
+    YawmiMetallicAlertDialog(
       onDismissRequest = { taskPendingDelete = null },
+      icon = {
+        Icon(
+          imageVector = Icons.Outlined.DeleteOutline,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(18.dp),
+        )
+      },
       title = { Text(stringResource(R.string.task_delete_dialog_title)) },
       text = {
         Text(stringResource(R.string.task_delete_dialog_message, target.title))
       },
       confirmButton = {
-        Button(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             viewModel.deleteTask(target.id)
             taskPendingDelete = null
           },
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.error,
-              contentColor = MaterialTheme.colorScheme.onError,
-            ),
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("task_delete_confirm_btn"),
+          isDestructive = true,
+          modifier = Modifier.testTag("task_delete_confirm_btn"),
         ) {
           Text(stringResource(R.string.action_delete))
         }
       },
       dismissButton = {
-        TextButton(
+        YawmiMetallicOutlinedButton(
           onClick = { taskPendingDelete = null },
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("task_delete_cancel_btn"),
+          modifier = Modifier.testTag("task_delete_cancel_btn"),
         ) {
           Text(stringResource(R.string.action_cancel))
         }
@@ -215,10 +267,10 @@ fun TasksScreen(
             localClock = localClock,
           )
       )
-    DatePickerDialog(
+    YawmiMetallicDatePickerDialog(
       onDismissRequest = { taskPendingPostponeDate = null },
       confirmButton = {
-        TextButton(
+        YawmiMetallicDialogConfirmButton(
           onClick = {
             datePickerState.selectedDateMillis?.let { millis ->
               val pickedDate = DatePickerLocalDateMapper.pickerMillisToLocalDate(millis)
@@ -232,16 +284,25 @@ fun TasksScreen(
         }
       },
       dismissButton = {
-        TextButton(onClick = { taskPendingPostponeDate = null }) {
+        YawmiMetallicOutlinedButton(onClick = { taskPendingPostponeDate = null }) {
           Text(stringResource(R.string.action_cancel))
         }
       },
     ) {
-      DatePicker(state = datePickerState)
+      DatePicker(
+        state = datePickerState,
+        colors = yawmiMetallicDatePickerColors(),
+      )
     }
   }
 
-  Box(modifier = modifier.fillMaxSize().testTag("screen_tasks")) {
+  Box(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .yawmiScreenBackground()
+        .testTag("screen_tasks")
+  ) {
     Column(
       modifier = Modifier.fillMaxSize(),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -267,17 +328,28 @@ fun TasksScreen(
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onBackground,
             )
-            Surface(
-              color = MaterialTheme.colorScheme.primaryContainer,
-              shape = MaterialTheme.shapes.small,
+            val countBadgeShape = MaterialTheme.shapes.small
+            Box(
+              modifier =
+                Modifier.clip(countBadgeShape)
+                  .yawmi24kGoldFoilSurface(
+                    cornerRadius = 10.dp,
+                    isDark = palette.isDark,
+                    layoutDirection = layoutDirection,
+                    compactTextFriendly = true,
+                    showSecondaryGlint = false,
+                  ),
             ) {
               Text(
                 text = stringResource(R.string.tasks_count_label, uiState.items.size),
                 style =
-                  MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                color = GOLD_INK,
                 modifier =
-                  Modifier.padding(horizontal = 8.dp, vertical = 4.dp).testTag("tasks_count_text"),
+                  Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("tasks_count_text"),
               )
             }
           }
@@ -320,6 +392,18 @@ fun TasksScreen(
           },
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = Color.Transparent,
+              unfocusedContainerColor = Color.Transparent,
+              focusedBorderColor = if (palette.isDark) GOLD_BRIGHT else LIGHT_GOLD_TEXT,
+              unfocusedBorderColor =
+                if (palette.isDark) GOLD_BASE.copy(alpha = 0.78f)
+                else GOLD_ANTIQUE.copy(alpha = 0.72f),
+              focusedLeadingIconColor = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT,
+              unfocusedLeadingIconColor = if (palette.isDark) GOLD_BASE else GOLD_ANTIQUE,
+              cursorColor = if (palette.isDark) GOLD_BRIGHT else LIGHT_GOLD_TEXT,
+            ),
           modifier = Modifier.fillMaxWidth().testTag("tasks_search_input"),
         )
 
@@ -329,9 +413,9 @@ fun TasksScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Box {
-            OutlinedButton(
+            TasksGoldFramedButton(
               onClick = { showSortMenu = true },
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("tasks_sort_btn"),
+              modifier = Modifier.testTag("tasks_sort_btn"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Outlined.Sort,
@@ -389,9 +473,9 @@ fun TasksScreen(
             }
           }
 
-          FilterChip(
+          TasksGoldFilterChip(
             selected = filtersExpanded || uiState.filter.hasActiveFilters,
-            onClick = { filtersExpanded = !filtersExpanded },
+            onSelectedChange = { filtersExpanded = !filtersExpanded },
             leadingIcon = {
               Icon(
                 imageVector = Icons.Outlined.FilterList,
@@ -400,13 +484,7 @@ fun TasksScreen(
               )
             },
             label = { Text(stringResource(R.string.tasks_filters_toggle)) },
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              ),
-            modifier =
-              Modifier.minimumInteractiveComponentSize().testTag("tasks_toggle_filters_btn"),
+            modifier = Modifier.testTag("tasks_toggle_filters_btn"),
           )
 
           Spacer(modifier = Modifier.weight(1f))
@@ -452,10 +530,7 @@ fun TasksScreen(
 
         if (!uiState.isLoading && uiState.allTaskCount == 0) {
           item(key = "empty_state") {
-            Card(
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, semantic.borderSubtle),
-              shape = MaterialTheme.shapes.large,
+            TasksPriorityGoldSectionCard(
               modifier =
                 Modifier.fillMaxWidth().widthIn(max = 760.dp).testTag("tasks_empty_state"),
             ) {
@@ -464,12 +539,14 @@ fun TasksScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Icon(
-                  imageVector = Icons.Outlined.CheckCircle,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(40.dp),
-                )
+                EmptyStateGoldHaloIcon(isDark = palette.isDark) {
+                  Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = null,
+                    tint = if (palette.isDark) GOLD_CHAMPAGNE else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp),
+                  )
+                }
                 Text(
                   text = stringResource(R.string.tasks_empty_title),
                   style = MaterialTheme.typography.titleLarge,
@@ -481,13 +558,12 @@ fun TasksScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Button(
+                TasksGoldCtaButton(
                   onClick = {
                     editingTask = null
                     showEditor = true
                   },
-                  modifier =
-                    Modifier.minimumInteractiveComponentSize().testTag("tasks_empty_add_btn"),
+                  modifier = Modifier.testTag("tasks_empty_add_btn"),
                 ) {
                   Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
                   Spacer(modifier = Modifier.size(6.dp))
@@ -498,13 +574,26 @@ fun TasksScreen(
           }
         } else if (!uiState.isLoading && uiState.items.isEmpty()) {
           item(key = "filtered_empty_state") {
+            val filteredEmptyShape = MaterialTheme.shapes.large
             Card(
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, semantic.borderSubtle),
-              shape = MaterialTheme.shapes.large,
+              colors =
+                CardDefaults.cardColors(
+                  containerColor = Color.Transparent,
+                  contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+              border = null,
+              shape = filteredEmptyShape,
               modifier =
                 Modifier.fillMaxWidth()
                   .widthIn(max = 760.dp)
+                  .clip(filteredEmptyShape)
+                  .yawmiGoldBevelFrame(
+                    cornerRadius = 18.dp,
+                    isDark = palette.isDark,
+                    layoutDirection = layoutDirection,
+                    showCornerGlint = true,
+                    prominent = true,
+                  )
                   .testTag("tasks_filtered_empty_state"),
             ) {
               Column(
@@ -512,12 +601,14 @@ fun TasksScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Icon(
-                  imageVector = Icons.Outlined.Search,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(36.dp),
-                )
+                EmptyStateGoldHaloIcon(isDark = palette.isDark) {
+                  Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT,
+                    modifier = Modifier.size(36.dp),
+                  )
+                }
                 Text(
                   text = stringResource(R.string.tasks_filtered_empty_title),
                   style = MaterialTheme.typography.titleMedium,
@@ -528,11 +619,9 @@ fun TasksScreen(
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
+                TasksGoldFramedButton(
                   onClick = viewModel::clearFilters,
-                  modifier =
-                    Modifier.minimumInteractiveComponentSize()
-                      .testTag("tasks_empty_clear_filters_btn"),
+                  modifier = Modifier.testTag("tasks_empty_clear_filters_btn"),
                 ) {
                   Text(stringResource(R.string.tasks_filter_clear))
                 }
@@ -571,6 +660,7 @@ fun TasksScreen(
                   }
                 },
                 onDeleteClick = { t -> taskPendingDelete = t },
+                useMetallicBorder = true,
                 modifier = Modifier.widthIn(max = 760.dp),
               )
             }
@@ -604,6 +694,7 @@ fun TasksScreen(
                   }
                 },
                 onDeleteClick = { t -> taskPendingDelete = t },
+                useMetallicBorder = true,
                 modifier = Modifier.widthIn(max = 760.dp),
               )
             }
@@ -627,6 +718,7 @@ fun TasksScreen(
                 }
               },
               onDeleteClick = { t -> taskPendingDelete = t },
+              useMetallicBorder = true,
               modifier = Modifier.widthIn(max = 760.dp),
             )
           }
@@ -634,19 +726,41 @@ fun TasksScreen(
       }
     }
 
-    FloatingActionButton(
-      onClick = {
-        editingTask = null
-        showEditor = true
-      },
-      containerColor = MaterialTheme.colorScheme.primary,
-      contentColor = MaterialTheme.colorScheme.onPrimary,
-      modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).testTag("tasks_add_fab"),
+    Box(
+      modifier =
+        Modifier
+          .align(Alignment.BottomEnd)
+          .padding(horizontal = 20.dp, vertical = 18.dp)
+          .drawBehind {
+            val glowColor =
+              if (palette.isDark) GOLD_BRIGHT.copy(alpha = 0.28f) else GOLD_BASE.copy(alpha = 0.22f)
+            drawCircle(
+              brush =
+                Brush.radialGradient(
+                  colors = listOf(glowColor, Color.Transparent),
+                  center = center,
+                  radius = size.minDimension * 0.72f,
+                ),
+              radius = size.minDimension * 0.72f,
+              center = center,
+            )
+          }
     ) {
-      Icon(
-        imageVector = Icons.Rounded.Add,
+      YawmiMetallicFab(
+        onClick = {
+          editingTask = null
+          showEditor = true
+        },
+        shape = CircleShape,
         contentDescription = stringResource(R.string.fab_quick_add_desc),
-      )
+        modifier = Modifier.size(58.dp).testTag("tasks_add_fab"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = null,
+          modifier = Modifier.size(28.dp),
+        )
+      }
     }
   }
 }
@@ -831,21 +945,25 @@ private fun TasksFilterPanel(
       )
       categories.forEach { cat ->
         val dotColor = CategoryTokens.resolveColor(cat.colorToken)
-        FilterChip(
-          selected = filter.categoryFilter == TaskCategoryFilter.ByCategory(cat.id),
-          onClick = { onCategoryFilterChange(TaskCategoryFilter.ByCategory(cat.id)) },
+        val isCatSelected = filter.categoryFilter == TaskCategoryFilter.ByCategory(cat.id)
+        TasksGoldFilterChip(
+          selected = isCatSelected,
+          onSelectedChange = { onCategoryFilterChange(TaskCategoryFilter.ByCategory(cat.id)) },
           leadingIcon = {
-            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(dotColor))
+            Box(
+              modifier =
+                Modifier.size(10.dp)
+                  .clip(CircleShape)
+                  .background(dotColor)
+                  .border(
+                    width = if (isCatSelected) 1.dp else 0.dp,
+                    color = if (isCatSelected) GOLD_INK.copy(alpha = 0.45f) else Color.Transparent,
+                    shape = CircleShape,
+                  )
+            )
           },
           label = { Text(cat.name) },
-          colors =
-            FilterChipDefaults.filterChipColors(
-              selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-              selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-          modifier =
-            Modifier.minimumInteractiveComponentSize()
-              .testTag("tasks_filter_category_${cat.id}"),
+          modifier = Modifier.testTag("tasks_filter_category_${cat.id}"),
         )
       }
     }
@@ -859,18 +977,478 @@ private fun YawmiFilterChip(
   tag: String,
   onClick: () -> Unit,
 ) {
-  FilterChip(
+  TasksGoldFilterChip(
     selected = selected,
-    onClick = onClick,
+    onSelectedChange = { onClick() },
     label = { Text(label) },
-    colors =
-      FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-      ),
-    modifier = Modifier.minimumInteractiveComponentSize().testTag(tag),
+    modifier = Modifier.testTag(tag),
   )
 }
+
+@Composable
+private fun TasksGoldCtaButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  content: @Composable RowScope.() -> Unit,
+) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val shape = MaterialTheme.shapes.medium
+  val elevation = if (isPressed) 2.dp else 6.dp
+
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = 48.dp)
+        .minimumInteractiveComponentSize()
+        .shadow(elevation = elevation, shape = shape, clip = false)
+        .clip(shape)
+        .yawmi24kGoldFoilSurface(
+          cornerRadius = 14.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          isPressed = isPressed,
+          compactTextFriendly = true,
+          showSecondaryGlint = true,
+        )
+        .clickable(
+          interactionSource = interactionSource,
+          indication = ripple(color = GOLD_INK),
+          role = Role.Button,
+          onClick = onClick,
+        )
+        .padding(ButtonDefaults.ContentPadding),
+  ) {
+    CompositionLocalProvider(LocalContentColor provides GOLD_INK) {
+      ProvideTextStyle(
+        value = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+          content = content,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun TasksGoldFramedButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  content: @Composable RowScope.() -> Unit,
+) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val shape = MaterialTheme.shapes.medium
+  val contentColor = if (palette.isDark) GOLD_CHAMPAGNE else LIGHT_GOLD_TEXT
+
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = 48.dp)
+        .minimumInteractiveComponentSize()
+        .clip(shape)
+        .yawmiGoldBevelFrame(
+          cornerRadius = 14.dp,
+          isDark = palette.isDark,
+          layoutDirection = layoutDirection,
+          showCornerGlint = true,
+          prominent = false,
+          pressedOverlayAlpha = if (isPressed) 0.12f else 0f,
+        )
+        .clickable(
+          interactionSource = interactionSource,
+          indication = ripple(color = contentColor),
+          role = Role.Button,
+          onClick = onClick,
+        )
+        .padding(ButtonDefaults.ContentPadding),
+  ) {
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+      ProvideTextStyle(
+        value = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+          content = content,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun TasksGoldFilterChip(
+  selected: Boolean,
+  onSelectedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  leadingIcon: (@Composable () -> Unit)? = null,
+  label: @Composable () -> Unit,
+) {
+  val palette = LocalYawmiMetallicPalette.current
+  val semantic = LocalYawmiSemanticColors.current
+  val layoutDirection = LocalLayoutDirection.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val isGoldActive = selected || isPressed
+  val shape = MaterialTheme.shapes.small
+
+  val inactiveBorder = if (palette.isDark) Color(0xFF2D271A) else semantic.borderSubtle
+  val inactiveContent =
+    if (palette.isDark) Color(0xFFDAD4C7) else MaterialTheme.colorScheme.onSurfaceVariant
+  val contentColor = if (isGoldActive) GOLD_INK else inactiveContent
+
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+    modifier =
+      modifier
+        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        .minimumInteractiveComponentSize()
+        .clip(shape)
+        .then(
+          if (isGoldActive) {
+            Modifier.yawmi24kGoldFoilSurface(
+              cornerRadius = 10.dp,
+              isDark = palette.isDark,
+              layoutDirection = layoutDirection,
+              isPressed = isPressed && !selected,
+              compactTextFriendly = true,
+              showSecondaryGlint = true,
+            )
+          } else {
+            Modifier.border(width = 1.dp, color = inactiveBorder, shape = shape)
+          }
+        )
+        .semantics { semanticSelected = selected }
+        .clickable(
+          interactionSource = interactionSource,
+          indication = ripple(color = contentColor),
+          role = Role.Checkbox,
+          onClick = { onSelectedChange(!selected) },
+        )
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+  ) {
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+      ProvideTextStyle(
+        value =
+          MaterialTheme.typography.labelLarge.copy(
+            fontWeight = if (isGoldActive) FontWeight.Bold else FontWeight.Medium
+          )
+      ) {
+        if (leadingIcon != null) {
+          leadingIcon()
+          Spacer(modifier = Modifier.width(6.dp))
+        } else if (selected) {
+          Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+        }
+        label()
+      }
+    }
+  }
+}
+
+@Composable
+private fun EmptyStateGoldHaloIcon(
+  isDark: Boolean,
+  iconContent: @Composable () -> Unit,
+) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.size(56.dp).drawWithCache {
+        val glowColor =
+          if (isDark) GOLD_BRIGHT.copy(alpha = 0.18f) else GOLD_BASE.copy(alpha = 0.12f)
+        val sparkleColor =
+          if (isDark) GOLD_CHAMPAGNE.copy(alpha = 0.60f) else GOLD_BASE.copy(alpha = 0.42f)
+        val sparkleSoft = sparkleColor.copy(alpha = 0.35f)
+        onDrawBehind {
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(glowColor, Color.Transparent),
+                center = center,
+                radius = size.minDimension * 0.52f,
+              ),
+            radius = size.minDimension * 0.52f,
+            center = center,
+          )
+          drawCircle(
+            color = sparkleColor,
+            radius = 1.8.dp.toPx(),
+            center = Offset(size.width * 0.16f, size.height * 0.34f),
+          )
+          drawCircle(
+            color = sparkleSoft,
+            radius = 1.4.dp.toPx(),
+            center = Offset(size.width * 0.84f, size.height * 0.28f),
+          )
+          drawCircle(
+            color = sparkleSoft,
+            radius = 1.2.dp.toPx(),
+            center = Offset(size.width * 0.22f, size.height * 0.72f),
+          )
+        }
+      },
+  ) {
+    iconContent()
+  }
+}
+
+@Composable
+private fun TasksPriorityGoldSectionCard(
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val palette = LocalYawmiMetallicPalette.current
+  val layoutDirection = LocalLayoutDirection.current
+  val cardShape = RoundedCornerShape(18.dp)
+  val elevation = if (palette.isDark) 5.dp else 3.dp
+
+  Surface(
+    modifier = modifier,
+    shape = cardShape,
+    color = Color.Transparent,
+    shadowElevation = elevation,
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .clip(cardShape)
+          .drawWithCache {
+            val width = size.width.coerceAtLeast(1f)
+            val height = size.height.coerceAtLeast(1f)
+            val isRtl = layoutDirection == LayoutDirection.Rtl
+            val startX = if (isRtl) width else 0f
+            val endX = if (isRtl) 0f else width
+            val cornerRadiusPx = 18.dp.toPx()
+
+            val cardClipPath =
+              Path().apply {
+                addRoundRect(
+                  RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = width,
+                    bottom = height,
+                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                  )
+                )
+              }
+
+            // 1. Exact copy of ImportantPrioritiesSectionCard opaque obsidian (Dark) / ivory (Light) base
+            val baseBrush =
+              if (palette.isDark) {
+                Brush.linearGradient(
+                  0.00f to Color(0xFF231B0F),
+                  0.35f to Color(0xFF18130B),
+                  0.72f to Color(0xFF110D08),
+                  1.00f to Color(0xFF1C160B),
+                  start = Offset(startX, 0f),
+                  end = Offset(endX, height),
+                )
+              } else {
+                Brush.linearGradient(
+                  0.00f to Color(0xFFFCF7EB),
+                  0.42f to Color(0xFFF5ECD7),
+                  0.78f to Color(0xFFEDE2C7),
+                  1.00f to Color(0xFFF7F0DF),
+                  start = Offset(startX, 0f),
+                  end = Offset(endX, height),
+                )
+              }
+
+            // 2. Corner radial sheen & delicate brushed metallic diagonal streak
+            val cornerGlowCenter =
+              Offset(if (isRtl) width * 0.14f else width * 0.86f, height * 0.18f)
+            val cornerGlowAlpha = if (palette.isDark) 0.14f else 0.18f
+            val cornerGlowBrush =
+              Brush.radialGradient(
+                0.00f to GOLD_BRIGHT.copy(alpha = cornerGlowAlpha),
+                0.48f to GOLD_BASE.copy(alpha = cornerGlowAlpha * 0.45f),
+                1.00f to Color.Transparent,
+                center = cornerGlowCenter,
+                radius = width * 0.56f,
+              )
+
+            val streakStart = Offset(lerpCoord(startX, endX, 0.42f), height * 0.04f)
+            val streakEnd = Offset(endX, height * 0.36f)
+            val streakAlpha = if (palette.isDark) 0.22f else 0.20f
+            val streakBrush =
+              Brush.linearGradient(
+                0.00f to Color.Transparent,
+                0.45f to Color(0xFFFFF5CC).copy(alpha = streakAlpha),
+                0.78f to GOLD_CHAMPAGNE.copy(alpha = streakAlpha * 0.75f),
+                1.00f to Color.Transparent,
+                start = streakStart,
+                end = streakEnd,
+              )
+
+            // 3. Sculptural lower wave + metallic crest hairline
+            val wavePath =
+              Path().apply {
+                moveTo(startX, height * 0.80f)
+                cubicTo(
+                  lerpCoord(startX, endX, 0.34f),
+                  height * 0.62f,
+                  lerpCoord(startX, endX, 0.68f),
+                  height * 0.96f,
+                  endX,
+                  height * 0.60f,
+                )
+                lineTo(endX, height)
+                lineTo(startX, height)
+                close()
+              }
+            val curveStrokePath =
+              Path().apply {
+                moveTo(startX, height * 0.82f)
+                cubicTo(
+                  lerpCoord(startX, endX, 0.36f),
+                  height * 0.61f,
+                  lerpCoord(startX, endX, 0.72f),
+                  height * 0.92f,
+                  endX,
+                  height * 0.56f,
+                )
+              }
+            val waveFillColor = GOLD_BASE.copy(alpha = if (palette.isDark) 0.085f else 0.075f)
+            val curveStrokeBrush =
+              Brush.linearGradient(
+                0.00f to GOLD_DEEP.copy(alpha = 0.22f),
+                0.45f to GOLD_BASE.copy(alpha = 0.36f),
+                0.82f to GOLD_CHAMPAGNE.copy(alpha = 0.54f),
+                1.00f to GOLD_BRIGHT.copy(alpha = 0.42f),
+                start = Offset(startX, height * 0.82f),
+                end = Offset(endX, height * 0.56f),
+              )
+
+            // 4. Multi-layered shiny metallic gold border (PRIORITY tier)
+            val outerChamferBrush =
+              Brush.verticalGradient(
+                colors =
+                  if (palette.isDark) {
+                    listOf(Color(0xFF8C6218), Color(0xFF47300A))
+                  } else {
+                    listOf(Color(0xFFB58628), Color(0xFF704D12))
+                  },
+                startY = 0f,
+                endY = height,
+              )
+            val primaryRimBrush =
+              Brush.linearGradient(
+                0.00f to Color(0xFFFFF6CC),
+                0.22f to Color(0xFFF0C64C),
+                0.50f to Color(0xFF9E6F1A),
+                0.76f to Color(0xFFD4AF37),
+                1.00f to Color(0xFFFFF2B8),
+                start = Offset(startX, 0f),
+                end = Offset(endX, height),
+              )
+
+            val insetPx = 1.2.dp.toPx()
+            val innerCornerPx = (cornerRadiusPx - insetPx).coerceAtLeast(1f)
+            val innerBevelPath =
+              Path().apply {
+                addRoundRect(
+                  RoundRect(
+                    left = insetPx,
+                    top = insetPx,
+                    right = (width - insetPx).coerceAtLeast(insetPx + 1f),
+                    bottom = (height - insetPx).coerceAtLeast(insetPx + 1f),
+                    cornerRadius = CornerRadius(innerCornerPx, innerCornerPx),
+                  )
+                )
+              }
+            val innerHighlightBrush =
+              Brush.verticalGradient(
+                colors =
+                  listOf(
+                    Color(0xFFFFF7D4).copy(alpha = if (palette.isDark) 0.40f else 0.45f),
+                    GOLD_CHAMPAGNE.copy(alpha = 0.12f),
+                    Color.Transparent,
+                  ),
+                startY = 0f,
+                endY = height * 0.50f,
+              )
+
+            val outerLipStroke = Stroke(width = 2.2.dp.toPx())
+            val primaryRimStroke =
+              Stroke(width = (if (palette.isDark) 1.45.dp else 1.35.dp).toPx())
+            val innerBevelStroke = Stroke(width = 0.75.dp.toPx())
+            val waveStroke = Stroke(width = 1.1.dp.toPx())
+
+            // 5. Two pinpoint corner specular glints matching ImportantPrioritiesSectionCard
+            val primaryGlintCenter =
+              Offset(if (isRtl) 10.dp.toPx() else width - 10.dp.toPx(), 4.dp.toPx())
+            val secondaryGlintCenter =
+              Offset(if (isRtl) width - 12.dp.toPx() else 12.dp.toPx(), height - 4.dp.toPx())
+            val glintColorCore = Color(0xFFFFFDF0)
+
+            onDrawBehind {
+              clipPath(cardClipPath) {
+                drawRect(brush = baseBrush)
+                drawRect(brush = cornerGlowBrush)
+                drawLine(
+                  brush = streakBrush,
+                  start = streakStart,
+                  end = streakEnd,
+                  strokeWidth = 1.1.dp.toPx(),
+                  cap = StrokeCap.Round,
+                )
+                drawPath(path = wavePath, color = waveFillColor)
+                drawPath(path = curveStrokePath, brush = curveStrokeBrush, style = waveStroke)
+                drawPath(
+                  path = innerBevelPath,
+                  brush = innerHighlightBrush,
+                  style = innerBevelStroke,
+                )
+              }
+
+              drawPath(path = cardClipPath, brush = outerChamferBrush, style = outerLipStroke)
+              drawPath(path = cardClipPath, brush = primaryRimBrush, style = primaryRimStroke)
+
+              drawGoldPinpointGlint(
+                center = primaryGlintCenter,
+                radius = 12.dp.toPx(),
+                coreColor = glintColorCore,
+                intensity = if (palette.isDark) 0.72f else 0.56f,
+                crossArmPx = 4.2.dp.toPx(),
+              )
+              drawGoldPinpointGlint(
+                center = secondaryGlintCenter,
+                radius = 9.dp.toPx(),
+                coreColor = glintColorCore,
+                intensity = if (palette.isDark) 0.50f else 0.38f,
+                crossArmPx = 3.dp.toPx(),
+              )
+            }
+          }
+    ) {
+      CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        content()
+      }
+    }
+  }
+}
+
+private fun lerpCoord(start: Float, stop: Float, fraction: Float): Float =
+  start + (stop - start) * fraction
 
 private fun TaskSortOption.labelRes(): Int =
   when (this) {
